@@ -13,8 +13,8 @@ const CHART_STEP = 5;
 const IDENTICAL_TOLERANCE_W = 3;
 const IDENTICAL_MIN_INTERVAL_SEC = 90;
 const MAX_MEAN_ABS_DIFF_W = 5;
-const MAX_STD_DIFF_W = 6;
-const MAX_STD_DELTA_DIFF_W = 3;
+const MAX_STD_DIFF_W = 1.5;
+const MAX_STD_DELTA_DIFF_W = 0.5;
 const MIN_OVERLAP_SEC_FOR_SIMILARITY = 180;
 
 // ─── Props ────────────────────────────────────────────────────────────────────
