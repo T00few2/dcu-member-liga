@@ -8,14 +8,13 @@ _DR_THRESHOLDS: dict[str, float] = {
 }
 
 # Similarity thresholds: flags streams that are the same file submitted twice.
-# A copied file has mean |diff|, std(diff) and std(Δdiff) all near 0 W.
-# Two independent meters with a steady calibration offset (same shape, a few
-# watts apart) can sit just above that: std(diff) around 2 W and std(Δdiff)
-# under 1 W. These floors stay under that pattern.
+# A copied file has mean |diff|, std(diff) and std(Δdiff) all at 0 W.
+# Two independent meters with a steady ~1% calibration offset can sit just
+# above that (about 3.5 W / 1.1 W / 0.5 W). These floors stay under that pattern.
 _SIM_THRESHOLDS: dict[str, float] = {
-    "minMeanAbsDiffW": 5.0,    # flag if mean |diff| is below this (too similar)
-    "minStdDiffW": 1.5,        # flag if std(diff) is below this
-    "minStdDeltaDiffW": 0.5,   # flag if std(Δdiff) is below this
+    "minMeanAbsDiffW": 2.5,    # flag if mean |diff| is below this (too similar)
+    "minStdDiffW": 0.75,       # flag if std(diff) is below this
+    "minStdDeltaDiffW": 0.3,   # flag if std(Δdiff) is below this
     "minOverlapSec": 180.0,
 }
 
