@@ -55,6 +55,10 @@ FRONTSVIN_MIN_FRONT_SEC = 60.0
 HJULSLIKKER_MIN_KJ = 1.0
 LIVE_AVG_MIN_SAMPLED_SEC = 120.0
 
+# Zwift world time runs this many seconds behind Unix time.
+ZWIFT_WORLD_EPOCH_OFFSET_SEC = 1414016074.397
+_UNIX_SECONDS_MIN = 1.5e9  # mid-2017; world time will not reach this until ~2061
+
 _VIRTUAL_POWER_MARKERS = ('VIRTUAL', 'ZPOWER', 'ESTIMATED')
 
 _RIDER_FIELDS = ('sampledSec', 'draftJ', 'powerJ', 'groupSec', 'frontSec', 'frontJ')
@@ -73,14 +77,23 @@ def _num(value: Any) -> float:
 
 
 def as_of_seconds(value: Any) -> float | None:
-    """Zwift ``asOf`` as epoch seconds. Accepts milliseconds or seconds."""
+    """Zwift ``asOf`` as Unix epoch seconds.
+
+    Live-data ``asOf`` is Zwift world time (seconds since the Zwift epoch,
+    about 3.8e8 in 2026), not Unix time, so it gets ``ZWIFT_WORLD_EPOCH_OFFSET_SEC``
+    added before it is compared with ``eventSubgroupStart``. Milliseconds
+    (above 1e11) are divided by 1000 first. Values that already look like Unix
+    seconds are kept.
+    """
     n = _num(value)
     if n <= 0:
         return None
-    if n > 1e11:  # epoch milliseconds
-        return n / 1000.0
-    if n > 1e8:  # epoch seconds
+    if n > 1e11:  # milliseconds
+        n /= 1000.0
+    if n >= _UNIX_SECONDS_MIN:  # already Unix seconds
         return n
+    if n > 1e8:  # Zwift world time
+        return n + ZWIFT_WORLD_EPOCH_OFFSET_SEC
     return None
 
 

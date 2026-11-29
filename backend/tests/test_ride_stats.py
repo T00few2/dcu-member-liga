@@ -44,6 +44,22 @@ def test_as_of_seconds_accepts_ms_and_s() -> None:
     assert rs.as_of_seconds(42) is None
 
 
+def test_as_of_seconds_converts_zwift_world_time() -> None:
+    # Live sample from event 5781592: world time 381966411 ~ Unix 1795982485.
+    assert rs.as_of_seconds(381_966_411) == pytest.approx(1_795_982_485.397)
+    assert rs.as_of_seconds(381_966_411_000) == pytest.approx(1_795_982_485.397)
+
+
+def test_world_time_samples_count_after_unix_start() -> None:
+    riders: dict = {}
+    start_s = 1_795_982_400.0  # eventSubgroupStart, Unix
+    rows = lambda t: [_row(u, 1000 + i, draft=80, as_of=t) for i, u in enumerate(("u1", "u2", "u3"))]  # noqa: E731
+    for t in (381_966_411, 381_966_416):
+        rs.fold_sample(riders, rows(t), subgroup_id="sg1", registered=REGISTERED, now_s=0, start_s=start_s)
+    assert riders["u2"]["sampledSec"] == pytest.approx(5)
+    assert riders["u2"]["draftJ"] == pytest.approx(400)
+
+
 def test_group_sizes_splits_on_gap() -> None:
     rows = [_row("a", 1000), _row("b", 1030), _row("c", 1070), _row("d", 1500)]
     assert rs.group_sizes(rows) == {"a": 3, "b": 3, "c": 3, "d": 1}

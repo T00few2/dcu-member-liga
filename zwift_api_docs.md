@@ -714,7 +714,7 @@ Representative response shape:
 
 - **Scope:** Returns only riders currently active in that subgroup (finished riders often disappear from this feed).
 - **Identity join key:** `userId` (UUID) should be treated as canonical identifier for stream matching.
-- **Time freshness:** `asOf` indicates snapshot time; use it to discard stale updates in overlays.
+- **Time freshness:** `asOf` indicates snapshot time; use it to discard stale updates in overlays. It is Zwift world time in seconds (about 3.8e8 in late 2026), not Unix time: add 1414016074.397 s before comparing it with `eventSubgroupStart` or wall-clock time (observed live on event 5781592).
 - **Progress metrics:** `lap`, `distanceCovered`, `totalDistanceInMeters`, and `routeDistanceInCentimeters` are useful for live ranking visuals.
 - **Performance telemetry:** `powerOutputInWatts`, `heartRateInBpm`, `cadenceInRpm`, and speed fields are useful for broadcast widgets.
 - **Optional payload weight:** `avatar` and `position` are heavier fields; include only when needed for rendering/map views.
