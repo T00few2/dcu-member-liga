@@ -10,6 +10,7 @@ import { ClubSnapshotCards } from './_components/ClubSnapshotCards';
 import { DivisionCompareSection } from './_components/DivisionCompareSection';
 import { PowerCurveSection } from './_components/PowerCurveSection';
 import { SprintAnalysisSection } from './_components/SprintAnalysisSection';
+import { RideStatsSection } from './_components/RideStatsSection';
 import {
     buildCategoryColorMap,
     categoryRankIndex,
@@ -178,6 +179,13 @@ export default function MyStatsPage() {
     }, [selectedRace, rankOrder]);
 
     const referenceCategory = userCategory ?? primaryRaceCategory;
+
+    const raceCategoriesByRank = useMemo(() => {
+        if (!selectedRace?.results) return [];
+        return Object.keys(selectedRace.results)
+            .filter((cat) => selectedRace.results?.[cat]?.length)
+            .sort((a, b) => categoryRankIndex(a, rankOrder) - categoryRankIndex(b, rankOrder));
+    }, [selectedRace, rankOrder]);
 
     const allRiders = useMemo(() => {
         if (!selectedRace?.results) return [];
@@ -734,6 +742,16 @@ export default function MyStatsPage() {
                         exportSprintCsv={exportSprintCsv}
                         formatTime={formatTime}
                     />
+
+                    {selectedRaceId && (
+                        <RideStatsSection
+                            raceId={selectedRaceId}
+                            categories={raceCategoriesByRank}
+                            defaultCategory={referenceCategory}
+                            currentUserZwiftId={currentUserZwiftId || null}
+                            clubZwiftIds={statsMode === 'club' ? clubRiderIdsInRace : null}
+                        />
+                    )}
 
                 </div>
             )}

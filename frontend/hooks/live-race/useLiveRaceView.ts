@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
     useCurrentLiveRaceQuery,
     useLiveRidersQuery,
+    useRideStatsQuery,
     useRouteElevationQuery,
     useUpcomingRaceQuery,
 } from '@/hooks/queries';
@@ -85,6 +86,14 @@ export function useLiveRaceView({
     const { data: liveRidersResp } = useLiveRidersQuery(currentRace?.id, activeCat, refetchInBackground);
     const liveRiders = useMemo(() => liveRidersResp?.riders ?? [], [liveRidersResp]);
 
+    // While the race runs, polling with live=1 is what collects the draft/front
+    // totals on the backend (Frontsvin / Hjulslikker), so every live view drives
+    // it, also from a hidden tab. The backend throttles samples per race.
+    const { data: rideStats } = useRideStatsQuery(currentRace?.id, {
+        live: !!currentRace && currentRace.resultsPhase !== 'finalized',
+        refetchIntervalInBackground: true,
+    });
+
     const laps = activeTab?.laps ?? currentRace?.laps ?? 1;
     const { data: elevationData } = useRouteElevationQuery(
         race?.map,
@@ -153,5 +162,6 @@ export function useLiveRaceView({
         frontGroup,
         liveRaceDoc,
         resultsLoading,
+        rideStats: rideStats ?? null,
     };
 }

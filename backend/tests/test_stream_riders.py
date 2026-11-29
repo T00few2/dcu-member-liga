@@ -364,6 +364,7 @@ def test_live_riders_omits_stream_public_ids(
     fake_db: FakeDB,
 ) -> None:
     live_race._LIVE_RIDERS_CACHE.clear()
+    live_race._LIVE_ROWS_CACHE.clear()
     fake_db.add_race("r1", THE_CLASSIC_RACE)
     monkeypatch.setattr(live_race, "db", fake_db)
     monkeypatch.setattr(sr, "db", fake_db)

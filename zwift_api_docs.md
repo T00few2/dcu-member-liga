@@ -462,6 +462,7 @@ When implementing integration logic here:
 - **No email from Zwift:** none of the documented scopes or the racing-profile response include an email address. Riders who sign in with Zwift enter one at registration and confirm it with a 6-digit code (`POST /profile/email/send-code`, `POST /profile/email/verify`, `backend/services/email_verification.py`).
 - For official finish list, placing, and league finish times, use `race-results` (`ZwiftService.get_subgroup_race_results()`, `activityData.durationInMilliseconds`) on both live/provisional refresh and finalize. For sprint/KOM/FAL scoring, treat `segment-results` as the canonical crossing source. Do not derive finish time from a route banner or last sprint crossing, including as a fallback. On Live Results and finalize, `ResultsProcessor` compares stored `finishTime` to official race-results and stores `races.finishAudit` (`aligned` / `mismatch` / `unavailable`) without changing scored times. `POST /races/{id}/results/audit-finish` runs the same check against stored results before finalize.
 - For live overlays, use `live-data` only for currently active riders.
+- **Ride badges (Frontsvin / Hjulslikker / Wattmonster):** `backend/services/ride_stats.py`. Live views poll `GET /races/{id}/ride-stats?live=1`, which samples `live-data` for every subgroup about every 3 s and integrates `draftSavings` (W saved; 0 when pulling at the front) and front time into `race_draft_stats/{raceId}`. Only time between the subgroup's `eventSubgroupStart` and the rider's finish (official `race-results`, polled every 30 s, or a finish result row) counts. Wattmonster uses `race-results` `sensorData.avgWatts`, stored on result rows as `avgWatts` / `powerType` (virtual power excluded).
 - Keep this file official-only; do not mix unofficial endpoint guidance here.
 # Zwift API Documentation
 
@@ -713,7 +714,7 @@ Representative response shape:
 
 - **Scope:** Returns only riders currently active in that subgroup (finished riders often disappear from this feed).
 - **Identity join key:** `userId` (UUID) should be treated as canonical identifier for stream matching.
-- **Time freshness:** `asOf` indicates snapshot time; use it to discard stale updates in overlays.
+- **Time freshness:** `asOf` indicates snapshot time; use it to discard stale updates in overlays. It is Zwift world time in seconds (about 3.8e8 in late 2026), not Unix time: add 1414016074.397 s before comparing it with `eventSubgroupStart` or wall-clock time (observed live on event 5781592).
 - **Progress metrics:** `lap`, `distanceCovered`, `totalDistanceInMeters`, and `routeDistanceInCentimeters` are useful for live ranking visuals.
 - **Performance telemetry:** `powerOutputInWatts`, `heartRateInBpm`, `cadenceInRpm`, and speed fields are useful for broadcast widgets.
 - **Optional payload weight:** `avatar` and `position` are heavier fields; include only when needed for rendering/map views.

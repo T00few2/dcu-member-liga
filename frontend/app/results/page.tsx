@@ -9,6 +9,7 @@ import {
     useStageRacesQuery,
     useRaceDrVerificationsQuery,
     useRaceWeightVerificationsQuery,
+    useRideStatsQuery,
     useParticipantsQuery,
     useWomenResultsQuery,
 } from '@/hooks/queries';
@@ -166,6 +167,7 @@ export default function ResultsPage() {
 
     const drVerificationsQuery = useRaceDrVerificationsQuery(selectedRaceId || null);
     const weightVerificationsQuery = useRaceWeightVerificationsQuery(selectedRaceId || null);
+    const rideStatsQuery = useRideStatsQuery(selectedRaceId || null);
 
     const liveRaceDoc = useFirestoreDoc<Race>('races', selectedRaceId || null);
     const liveStandingsDoc = useFirestoreDoc<{ standings: Record<string, StandingEntry[]> }>(
@@ -723,6 +725,7 @@ export default function ResultsPage() {
             hideRaceSelector
             pointsColumnLabel={seasonMode ? 'Sæsonpoint' : 'Ligapoint'}
             getRaceOptionLabel={getRaceLabel}
+            rideStats={rideStatsQuery.data?.categories?.[displayRaceCategory] ?? null}
             eventContextLabel={selectedEvent
                 ? `${selectedEvent.name}${selectedRace?.stageIndex != null && selectedEvent.seasonClass === 'tour' ? ` · Etape ${selectedRace.stageIndex}` : ''}`
                 : undefined}

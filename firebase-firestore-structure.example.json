@@ -81,6 +81,38 @@
       ]
     }
   ],
+  "race_draft_stats": [
+    {
+      "_id": "race_doc_example_001",
+      "raceId": "race_doc_example_001",
+      "lastSampleAt": 1779302400.0,
+      "updatedAt": "2026-05-20T19:40:00+00:00",
+      "sampleCount": 812,
+      "intervalSec": 3.0,
+      "subgroupCategories": {
+        "1234567890": ["Diamond"]
+      },
+      "subgroupStarts": {
+        "1234567890": 1779300000.0
+      },
+      "riders": {
+        "00000000-0000-0000-0000-000000000001": {
+          "zwiftId": "100001",
+          "name": "Example Rider",
+          "subgroupId": "1234567890",
+          "profileCategory": "Diamond",
+          "finished": true,
+          "lastAsOf": 1779302399.5,
+          "sampledSec": 2410.0,
+          "draftJ": 151200.0,
+          "powerJ": 693000.0,
+          "groupSec": 2100.0,
+          "frontSec": 312.0,
+          "frontJ": 104500.0
+        }
+      }
+    }
+  ],
   "liveRaceState": [
     {
       "_id": "active",
@@ -373,7 +405,9 @@
             "finishPoints": 20,
             "sprintPoints": 5,
             "totalPoints": 25,
-            "raceStatus": "FIN"
+            "raceStatus": "FIN",
+            "avgWatts": 287,
+            "powerType": "POWER_METER"
           }
         ],
         "Ruby": [
