@@ -154,6 +154,9 @@ export interface ResultEntry {
     sprintDetails?: Record<string, number | string>;
     sprintData?: Record<string, SprintPerformance>;
     criticalP?: CriticalPower;
+    /** Official race-results average watts (finishers). */
+    avgWatts?: number;
+    powerType?: string;
     dualRecordingVerification?: DualRecordingVerification;
     declassified?: boolean;
     categoryTransfer?: boolean;

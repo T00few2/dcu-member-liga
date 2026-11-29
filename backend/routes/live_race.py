@@ -15,6 +15,7 @@ from extensions import db, get_zwift_service, get_zwift_game_service
 from routes.races import resolve_signup_subgroup_id
 from utils.rate_limit import allow, client_ip
 from services.stream_riders import stream_rider_hide_ids
+from services import ride_stats
 from services.results.constants import (
     AUTO_ACTIVATE_LEAD_MINUTES,
     CATEGORY_FILTER_ALL,
@@ -40,6 +41,19 @@ _CACHE_EVICT_AFTER_SEC = 300.0  # evict live-riders entries idle for 5 minutes
 _REGISTERED_RIDERS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _REGISTERED_RIDERS_TTL_SEC = 7200.0  # 2 hours — map is stable for the full race
 
+# Raw live-data rows per subgroup, shared by live-riders and ride-stats sampling
+# so both never hit Zwift for the same subgroup within the TTL.
+_LIVE_ROWS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_LIVE_ROWS_LOCK = threading.Lock()
+
+_SUBGROUP_CATEGORIES_CACHE: dict[str, tuple[float, dict[str, list[str]]]] = {}
+_SUBGROUP_CATEGORIES_TTL_SEC = 600.0
+
+_RIDE_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_RIDE_STATS_TTL_SEC = 2.0
+_RIDE_STATS_LAST_SAMPLE: dict[str, float] = {}
+_RIDE_STATS_LOCKS: dict[str, threading.Lock] = {}
+
 _REFRESH_LOCKS: dict[str, threading.Lock] = {}
 _REFRESH_LOCKS_GUARD = threading.Lock()
 
@@ -48,6 +62,21 @@ def _evict_stale_cache_entries() -> None:
     now = time.time()
     for key in [k for k, (ts, _) in _LIVE_RIDERS_CACHE.items() if now - ts > _CACHE_EVICT_AFTER_SEC]:
         _LIVE_RIDERS_CACHE.pop(key, None)
+
+
+def _fetch_live_rows(subgroup_id: str) -> list[dict[str, Any]]:
+    """Trimmed live-data rows for a subgroup, cached for _CACHE_TTL_SEC."""
+    now = time.time()
+    with _LIVE_ROWS_LOCK:
+        cached = _LIVE_ROWS_CACHE.get(subgroup_id)
+        if cached and (now - cached[0]) < _CACHE_TTL_SEC:
+            return cached[1]
+    rows = get_zwift_service().get_live_riders(subgroup_id)
+    with _LIVE_ROWS_LOCK:
+        _LIVE_ROWS_CACHE[subgroup_id] = (time.time(), rows)
+        for key in [k for k, (ts, _) in _LIVE_ROWS_CACHE.items() if now - ts > _CACHE_EVICT_AFTER_SEC]:
+            _LIVE_ROWS_CACHE.pop(key, None)
+    return rows
 
 
 def _get_registered_riders(race_id: str) -> dict[str, Any]:
@@ -519,8 +548,7 @@ def get_live_riders_for_race(race_id: str):
     _evict_stale_cache_entries()
 
     try:
-        zwift = get_zwift_service()
-        raw_rows = zwift.get_live_riders(subgroup_id)
+        raw_rows = _fetch_live_rows(str(subgroup_id))
     except Exception as exc:
         logger.exception('live-riders fetch failed for subgroup %s', subgroup_id)
         return jsonify({'message': str(exc)}), 502
@@ -558,4 +586,114 @@ def get_live_riders_for_race(race_id: str):
 
     payload = {'asOf': max_as_of, 'riders': riders_out}
     _LIVE_RIDERS_CACHE[cache_key] = (now, payload)
+    return jsonify(payload), 200
+
+
+# ---------------------------------------------------------------------------
+# Ride stats: Frontsvin / Hjulslikker / Wattmonster
+# ---------------------------------------------------------------------------
+
+def _subgroup_categories(race_id: str, race_data: dict[str, Any]) -> dict[str, list[str]]:
+    now = time.time()
+    cached = _SUBGROUP_CATEGORIES_CACHE.get(race_id)
+    if cached and (now - cached[0]) < _SUBGROUP_CATEGORIES_TTL_SEC:
+        return cached[1]
+    zwift = get_zwift_service()
+    mapping = ride_stats.resolve_subgroup_categories(
+        race_data, lambda data, cat: resolve_signup_subgroup_id(data, cat, zwift)
+    )
+    if mapping:
+        _SUBGROUP_CATEGORIES_CACHE[race_id] = (now, mapping)
+    return mapping
+
+
+def _ride_stats_lock(race_id: str) -> threading.Lock:
+    with _REFRESH_LOCKS_GUARD:
+        lock = _RIDE_STATS_LOCKS.get(race_id)
+        if lock is None:
+            lock = threading.Lock()
+            _RIDE_STATS_LOCKS[race_id] = lock
+        return lock
+
+
+def _maybe_sample_ride_stats(race_id: str) -> None:
+    """Sample all subgroups of the active race if a sample is due. Never raises."""
+    now = time.time()
+    if now - _RIDE_STATS_LAST_SAMPLE.get(race_id, 0.0) < ride_stats.SAMPLE_INTERVAL_SEC * 0.8:
+        return
+    if not allow(f"ride-stats:{client_ip()}", limit=40, window_seconds=60):
+        return
+    lock = _ride_stats_lock(race_id)
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        if now - _RIDE_STATS_LAST_SAMPLE.get(race_id, 0.0) < ride_stats.SAMPLE_INTERVAL_SEC * 0.8:
+            return
+        _RIDE_STATS_LAST_SAMPLE[race_id] = now
+        if _get_active_race_id() != race_id:
+            return
+        race_doc = db.collection('races').document(race_id).get()
+        if not race_doc.exists:
+            return
+        race_data = race_doc.to_dict() or {}
+        if str(race_data.get('resultsPhase') or '').strip().lower() == RESULTS_PHASE_FINALIZED:
+            return
+        if _is_past_live_window(race_data, _now_utc()):
+            return
+        race_date = _parse_race_date(race_data.get('date'))
+        if race_date and _now_utc() < race_date - timedelta(minutes=AUTO_ACTIVATE_LEAD_MINUTES):
+            return
+        subgroups = _subgroup_categories(race_id, race_data)
+        if not subgroups:
+            return
+        ride_stats.sample_race(
+            db,
+            race_id,
+            subgroup_categories=subgroups,
+            fetch_rows=_fetch_live_rows,
+            registered=_get_registered_riders(race_id),
+            name_for=_public_name,
+        )
+        _RIDE_STATS_CACHE.pop(race_id, None)
+    except Exception:
+        logger.exception('ride-stats sampling failed for race %s', race_id)
+    finally:
+        lock.release()
+
+
+@live_race_bp.route('/races/<race_id>/ride-stats', methods=['GET'])
+def get_race_ride_stats(race_id: str):
+    """Per-category draft/pull/watts stats and badge holders for a race.
+
+    ``?live=1`` (sent by the live-race views) also takes a sample when one is
+    due, which is what collects the data during the race.
+    """
+    if not db:
+        return jsonify({'error': 'DB not available'}), 500
+
+    if str(request.args.get('live') or '').lower() in ('1', 'true'):
+        _maybe_sample_ride_stats(race_id)
+
+    now = time.time()
+    cached = _RIDE_STATS_CACHE.get(race_id)
+    if cached and (now - cached[0]) < _RIDE_STATS_TTL_SEC:
+        return jsonify(cached[1]), 200
+
+    race_doc = db.collection('races').document(race_id).get()
+    if not race_doc.exists:
+        return jsonify({'message': 'Race not found'}), 404
+    try:
+        stats_doc = ride_stats.load_stats_doc(db, race_id)
+        payload = ride_stats.build_ride_stats(
+            race_id,
+            race_doc.to_dict() or {},
+            stats_doc,
+            hide_ids=stream_rider_hide_ids(race_id),
+        )
+    except Exception as exc:
+        logger.exception('ride-stats build failed for race %s', race_id)
+        return jsonify({'message': str(exc)}), 500
+    _RIDE_STATS_CACHE[race_id] = (now, payload)
+    for key in [k for k, (ts, _) in _RIDE_STATS_CACHE.items() if now - ts > _CACHE_EVICT_AFTER_SEC]:
+        _RIDE_STATS_CACHE.pop(key, None)
     return jsonify(payload), 200

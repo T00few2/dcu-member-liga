@@ -158,6 +158,16 @@ class ZwiftFetcher:
                 finisher["club"] = club
             if activity_id:
                 finisher["activityId"] = activity_id
+            sensor = entry.get("sensorData") if isinstance(entry.get("sensorData"), dict) else {}
+            try:
+                avg_watts = int(round(float(sensor.get("avgWatts") or 0)))
+            except (TypeError, ValueError):
+                avg_watts = 0
+            if avg_watts > 0:
+                finisher["avgWatts"] = avg_watts
+            power_type = str(sensor.get("powerType") or "").strip()
+            if power_type:
+                finisher["powerType"] = power_type
             finishers.append(finisher)
 
         finishers.sort(key=lambda row: row.get("finishTime") or 10**15)

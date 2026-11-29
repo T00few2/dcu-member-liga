@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import LiveRaceProfileCard from '@/components/live-race/LiveRaceProfileCard';
 import LiveRaceInfoCards from '@/components/live-race/LiveRaceInfoCards';
 import LiveRaceResultsTable from '@/components/live-race/LiveRaceResultsTable';
+import LiveRideStatsCard from '@/components/live-race/LiveRideStatsCard';
 import LiveRaceCategoryTabs from '@/components/live-race/LiveRaceCategoryTabs';
 import UpcomingRaceCountdown from '@/components/live-race/UpcomingRaceCountdown';
 import { useLiveRaceView } from '@/hooks/live-race/useLiveRaceView';
@@ -36,6 +37,7 @@ function LiveRacePageContent() {
         frontGroup,
         liveRaceDoc,
         resultsLoading,
+        rideStats,
     } = useLiveRaceView({ gapMeters });
 
     const [selectedRiderIds, setSelectedRiderIds] = useState<Set<string> | null>(null);
@@ -132,6 +134,8 @@ function LiveRacePageContent() {
                 selectedRiderIds={selectedRiderIds}
                 onSelectGroup={handleSelectGroup}
             />
+
+            <LiveRideStatsCard rideStats={rideStats} category={activeCat} liveRiders={liveRiders} />
 
             <LiveRaceResultsTable
                 race={liveRaceDoc}

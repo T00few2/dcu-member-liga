@@ -64,6 +64,13 @@
         "$ref": "#/$defs/stageRaceDoc"
       }
     },
+    "race_draft_stats": {
+      "type": "array",
+      "description": "Doc id = races/{raceId}. Live-data totals per rider for the Frontsvin and Hjulslikker badges, collected while a live-race view polls /races/{id}/ride-stats?live=1.",
+      "items": {
+        "$ref": "#/$defs/raceDraftStatsDoc"
+      }
+    },
     "liveRaceState": {
       "type": "array",
       "description": "Singleton-style collection; document id 'active' points at the race shown on /live-race.",
@@ -1251,7 +1258,9 @@
                   "description": "True when this row is a last-place credit from a category move, not a finish the rider rode in this division."
                 },
                 "transferFromCategory": { "type": "string" },
-                "transferId": { "type": "string" }
+                "transferId": { "type": "string" },
+                "avgWatts": { "type": "integer", "description": "Official race-results sensorData.avgWatts (finishers only). Drives the Wattmonster badge." },
+                "powerType": { "type": "string", "description": "Official race-results sensorData.powerType, e.g. POWER_METER. Virtual power is excluded from Wattmonster." }
               }
             }
           }
@@ -2537,6 +2546,42 @@
                   "$ref": "#/$defs/timestampString"
                 }
               }
+            }
+          }
+        }
+      }
+    },
+    "raceDraftStatsDoc": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "_id": { "type": "string", "description": "Same id as the races/{raceId} doc." },
+        "raceId": { "type": "string" },
+        "lastSampleAt": { "type": "number", "description": "Epoch seconds of the last live-data sample (throttle)." },
+        "updatedAt": { "$ref": "#/$defs/timestampString" },
+        "sampleCount": { "type": "integer" },
+        "intervalSec": { "type": "number" },
+        "subgroupCategories": {
+          "type": "object",
+          "description": "Zwift subgroupId -> league categories riding in it (single mode puts all in one).",
+          "additionalProperties": { "type": "array", "items": { "type": "string" } }
+        },
+        "riders": {
+          "type": "object",
+          "description": "Keyed by Zwift userId (UUID). Registered riders only.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "zwiftId": { "type": ["string", "null"] },
+              "name": { "type": ["string", "null"] },
+              "subgroupId": { "type": "string" },
+              "lastAsOf": { "type": ["number", "null"], "description": "Epoch seconds of the rider's last live-data reading." },
+              "sampledSec": { "type": "number", "description": "Seconds integrated while moving." },
+              "draftJ": { "type": "number", "description": "Sum of draftSavings (W) x seconds." },
+              "powerJ": { "type": "number", "description": "Sum of powerOutputInWatts x seconds." },
+              "groupSec": { "type": "number", "description": "Seconds in a group of 3+ riders (50 m gap)." },
+              "frontSec": { "type": "number", "description": "Seconds in a group with draftSavings under 5 W." },
+              "frontJ": { "type": "number", "description": "Power x seconds while on the front." }
             }
           }
         }

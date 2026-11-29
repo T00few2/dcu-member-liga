@@ -130,6 +130,8 @@ class RiderResult(TypedDict, total=False):
     sprintDetails: dict[str, int | float]   # points (sprint) or worldTime (split)
     isTestData: bool
     activityId: str                          # Zwift activity ID for this race event
+    avgWatts: int                            # race-results sensorData.avgWatts (finishers)
+    powerType: str                           # race-results sensorData.powerType
     raceStatus: str                          # FIN | DNF | WC | XFER
     categoryTransfer: bool
     transferFromCategory: str
