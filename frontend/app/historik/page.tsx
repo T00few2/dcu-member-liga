@@ -6,7 +6,7 @@ import { API_URL } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { sortCategoriesByRank } from '@/lib/categories';
 import { categoryRankOrder } from '@/lib/ligaCategories';
-import { useLeagueSettingsQuery } from '@/hooks/queries';
+import { useLeagueSettingsQuery, useRideStatsQuery } from '@/hooks/queries';
 import { getConfiguredSprintsForCategory, resolveSprintColumns } from '@/lib/sprintColumns';
 import type {
     Race,
@@ -184,6 +184,10 @@ export default function HistorikPage() {
         : selectedCategory;
 
     const raceResults: ResultEntry[] = selectedRace?.results?.[displayRaceCategory] || [];
+    const rideStatsQuery = useRideStatsQuery(
+        selectedArchiveId && selectedRaceId && activeTab === 'results' ? selectedRaceId : null,
+        { archiveId: selectedArchiveId || null },
+    );
     const leaguePointsByZwiftId = useMemo(() => {
         const map = new Map<string, number>();
         if (!selectedRaceId) return map;
@@ -346,6 +350,7 @@ export default function HistorikPage() {
                             drVerifications={archiveDrQuery.data ?? new Map()}
                             weightVerifications={archiveWeightQuery.data ?? new Map()}
                             user={user}
+                            rideStats={rideStatsQuery.data?.categories?.[displayRaceCategory] ?? null}
                             drVerificationsApiBase={
                                 selectedArchiveId && selectedRaceId
                                     ? `/archives/${selectedArchiveId}/races/${selectedRaceId}`

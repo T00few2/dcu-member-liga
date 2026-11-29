@@ -12,6 +12,7 @@ import pytz
 from flask import Blueprint, jsonify, request
 
 from extensions import db, get_zwift_service, get_zwift_game_service
+from routes import races as races_mod
 from routes.races import resolve_signup_subgroup_id
 from utils.rate_limit import allow, client_ip
 from services.stream_riders import stream_rider_hide_ids
@@ -46,8 +47,13 @@ _REGISTERED_RIDERS_TTL_SEC = 7200.0  # 2 hours — map is stable for the full ra
 _LIVE_ROWS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _LIVE_ROWS_LOCK = threading.Lock()
 
-_SUBGROUP_CATEGORIES_CACHE: dict[str, tuple[float, dict[str, list[str]]]] = {}
-_SUBGROUP_CATEGORIES_TTL_SEC = 600.0
+# race_id -> (cached_at, subgroupId -> categories, subgroupId -> start epoch s)
+_SUBGROUP_CONTEXT_CACHE: dict[str, tuple[float, dict[str, list[str]], dict[str, float | None]]] = {}
+_SUBGROUP_CONTEXT_TTL_SEC = 600.0
+
+# subgroupId -> (cached_at, userIds in official race-results)
+_FINISHERS_CACHE: dict[str, tuple[float, set[str]]] = {}
+_FINISHERS_TTL_SEC = 30.0
 
 _RIDE_STATS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _RIDE_STATS_TTL_SEC = 2.0
@@ -593,18 +599,81 @@ def get_live_riders_for_race(race_id: str):
 # Ride stats: Frontsvin / Hjulslikker / Wattmonster
 # ---------------------------------------------------------------------------
 
-def _subgroup_categories(race_id: str, race_data: dict[str, Any]) -> dict[str, list[str]]:
+def _parse_iso_epoch(value: Any) -> float | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _subgroup_starts(
+    race_data: dict[str, Any],
+    subgroups: dict[str, list[str]],
+    zwift: Any,
+) -> dict[str, float | None]:
+    """subgroupId -> eventSubgroupStart (epoch s), falling back to the race date."""
+    starts: dict[str, float | None] = {sg: None for sg in subgroups}
+    events: dict[str, Any] = {}
+    for subgroup_id, categories in subgroups.items():
+        for category in categories:
+            _sg, event_id, event_secret = races_mod._pick_mode_config_for_user(race_data, category)
+            if not event_id:
+                continue
+            if event_id not in events:
+                try:
+                    events[event_id] = zwift.get_public_event_info(event_id, event_secret=event_secret) or {}
+                except Exception:
+                    logger.warning('ride-stats: event info failed for %s', event_id, exc_info=True)
+                    events[event_id] = {}
+            for sg in events[event_id].get('eventSubgroups') or []:
+                if isinstance(sg, dict) and str(sg.get('id')) == subgroup_id:
+                    starts[subgroup_id] = _parse_iso_epoch(sg.get('eventSubgroupStart'))
+            if starts[subgroup_id] is not None:
+                break
+    race_date = _parse_race_date(race_data.get('date'))
+    for subgroup_id, start in starts.items():
+        if start is None and race_date is not None:
+            starts[subgroup_id] = race_date.timestamp()
+    return starts
+
+
+def _subgroup_context(
+    race_id: str, race_data: dict[str, Any]
+) -> tuple[dict[str, list[str]], dict[str, float | None]]:
     now = time.time()
-    cached = _SUBGROUP_CATEGORIES_CACHE.get(race_id)
-    if cached and (now - cached[0]) < _SUBGROUP_CATEGORIES_TTL_SEC:
-        return cached[1]
+    cached = _SUBGROUP_CONTEXT_CACHE.get(race_id)
+    if cached and (now - cached[0]) < _SUBGROUP_CONTEXT_TTL_SEC:
+        return cached[1], cached[2]
     zwift = get_zwift_service()
     mapping = ride_stats.resolve_subgroup_categories(
         race_data, lambda data, cat: resolve_signup_subgroup_id(data, cat, zwift)
     )
+    starts = _subgroup_starts(race_data, mapping, zwift) if mapping else {}
     if mapping:
-        _SUBGROUP_CATEGORIES_CACHE[race_id] = (now, mapping)
-    return mapping
+        _SUBGROUP_CONTEXT_CACHE[race_id] = (now, mapping, starts)
+    return mapping, starts
+
+
+def _official_finisher_user_ids(subgroup_id: str) -> set[str]:
+    """userIds in a subgroup's official race-results, cached for 30 s."""
+    now = time.time()
+    cached = _FINISHERS_CACHE.get(subgroup_id)
+    if cached and (now - cached[0]) < _FINISHERS_TTL_SEC:
+        return cached[1]
+    payload = get_zwift_service().get_subgroup_race_results(subgroup_id)
+    entries = payload.get('entries') if isinstance(payload, dict) else None
+    ids = {
+        str(e.get('userId')).strip()
+        for e in (entries or [])
+        if isinstance(e, dict) and e.get('userId')
+    }
+    _FINISHERS_CACHE[subgroup_id] = (now, ids)
+    return ids
 
 
 def _ride_stats_lock(race_id: str) -> threading.Lock:
@@ -643,9 +712,19 @@ def _maybe_sample_ride_stats(race_id: str) -> None:
         race_date = _parse_race_date(race_data.get('date'))
         if race_date and _now_utc() < race_date - timedelta(minutes=AUTO_ACTIVATE_LEAD_MINUTES):
             return
-        subgroups = _subgroup_categories(race_id, race_data)
+        subgroups, starts = _subgroup_context(race_id, race_data)
         if not subgroups:
             return
+        result_finishers = ride_stats.finished_ids_from_results(race_data)
+
+        def _finished_for(subgroup_id: str) -> set[str]:
+            return _official_finisher_user_ids(subgroup_id) | result_finishers
+
+        def _category_for(profile: dict[str, Any] | None) -> str | None:
+            if not profile:
+                return None
+            return races_mod._resolve_effective_user_category(profile.get('ligaCategory')) or None
+
         ride_stats.sample_race(
             db,
             race_id,
@@ -653,6 +732,9 @@ def _maybe_sample_ride_stats(race_id: str) -> None:
             fetch_rows=_fetch_live_rows,
             registered=_get_registered_riders(race_id),
             name_for=_public_name,
+            category_for=_category_for,
+            subgroup_starts=starts,
+            finished_for=_finished_for,
         )
         _RIDE_STATS_CACHE.pop(race_id, None)
     except Exception:
@@ -696,4 +778,28 @@ def get_race_ride_stats(race_id: str):
     _RIDE_STATS_CACHE[race_id] = (now, payload)
     for key in [k for k, (ts, _) in _RIDE_STATS_CACHE.items() if now - ts > _CACHE_EVICT_AFTER_SEC]:
         _RIDE_STATS_CACHE.pop(key, None)
+    return jsonify(payload), 200
+
+
+@live_race_bp.route('/archives/<archive_id>/races/<race_id>/ride-stats', methods=['GET'])
+def get_archive_race_ride_stats(archive_id: str, race_id: str):
+    """Ride stats for an archived race (/historik). Totals stay in race_draft_stats."""
+    if not db:
+        return jsonify({'error': 'DB not available'}), 500
+    race_doc = (
+        db.collection('archives').document(str(archive_id))
+        .collection('races').document(str(race_id)).get()
+    )
+    if not race_doc.exists:
+        return jsonify({'message': 'Race not found'}), 404
+    try:
+        payload = ride_stats.build_ride_stats(
+            race_id,
+            race_doc.to_dict() or {},
+            ride_stats.load_stats_doc(db, race_id),
+            hide_ids=stream_rider_hide_ids(race_id),
+        )
+    except Exception as exc:
+        logger.exception('archive ride-stats build failed for %s/%s', archive_id, race_id)
+        return jsonify({'message': str(exc)}), 500
     return jsonify(payload), 200

@@ -15,7 +15,14 @@ Definitions:
 - Frontsvin: most time with ``draftSavings`` under ``FRONT_DRAFT_MAX_W`` while
   riding in a group of at least ``GROUP_MIN_SIZE``. Without the group condition a
   dropped rider riding alone (draft 0) would win.
-- Wattmonster: highest official race-average watts. Virtual power is excluded.
+- Wattmonster: highest official race-average watts among finishers. Virtual
+  power is excluded.
+
+Only riding between the subgroup's start (``eventSubgroupStart``) and the
+rider's own finish is counted. Sampling itself begins in the 30-minute lead-in so
+the baseline is ready, but rolling around in the pens never counts, and nothing
+counts once a rider is in the official race-results or a result row with a
+finish time.
 """
 
 from __future__ import annotations
@@ -112,12 +119,19 @@ def group_sizes(rows: Iterable[dict[str, Any]], gap_m: float = GROUP_GAP_M) -> d
     return sizes
 
 
-def _empty_rider(zwift_id: str | None, name: str | None, subgroup_id: str) -> dict[str, Any]:
+def _empty_rider(
+    zwift_id: str | None,
+    name: str | None,
+    subgroup_id: str,
+    profile_category: str | None,
+) -> dict[str, Any]:
     rec: dict[str, Any] = {field: 0.0 for field in _RIDER_FIELDS}
     rec['zwiftId'] = zwift_id
     rec['name'] = name
     rec['subgroupId'] = subgroup_id
+    rec['profileCategory'] = profile_category
     rec['lastAsOf'] = None
+    rec['finished'] = False
     return rec
 
 
@@ -129,14 +143,20 @@ def fold_sample(
     registered: dict[str, dict[str, Any]],
     now_s: float,
     name_for: Callable[[dict[str, Any] | None], str | None] = lambda _p: None,
+    category_for: Callable[[dict[str, Any] | None], str | None] = lambda _p: None,
+    start_s: float | None = None,
+    finished: set[str] | frozenset[str] = frozenset(),
 ) -> int:
     """Add one live-data snapshot of a subgroup to the per-rider totals.
 
     ``riders`` is keyed by Zwift userId and updated in place. Groups are built
     from all rows; totals are only kept for registered riders. A row whose
     ``asOf`` has not moved since the last sample is skipped, so repeated or
-    concurrent samples never count the same reading twice. Returns the number
-    of riders that got a new reading.
+    concurrent samples never count the same reading twice.
+
+    Only time after ``start_s`` (the subgroup start, epoch seconds) counts.
+    Riders whose userId or zwiftId is in ``finished`` are frozen. Returns the
+    number of riders that got a new reading.
     """
     sizes = group_sizes(rows)
     updated = 0
@@ -148,11 +168,14 @@ def fold_sample(
         if not profile:
             continue
         t = as_of_seconds(row.get('asOf')) or now_s
+        zid = str(profile.get('zwiftId') or '').strip() or None
         rec = riders.get(uid)
         if rec is None:
-            zid = str(profile.get('zwiftId') or '').strip() or None
-            rec = _empty_rider(zid, name_for(profile), subgroup_id)
+            rec = _empty_rider(zid, name_for(profile), subgroup_id, category_for(profile))
             riders[uid] = rec
+        if rec.get('finished') or uid in finished or (zid and zid in finished):
+            rec['finished'] = True
+            continue
         last = rec.get('lastAsOf')
         if isinstance(last, (int, float)) and t <= last:
             continue
@@ -161,9 +184,11 @@ def fold_sample(
         updated += 1
         if not isinstance(last, (int, float)):
             continue  # first reading only sets the baseline
-        dt = t - last
-        if dt <= 0 or dt > MAX_SAMPLE_GAP_SEC:
+        if t - last > MAX_SAMPLE_GAP_SEC:
             continue
+        dt = t - max(last, start_s) if start_s is not None else t - last
+        if dt <= 0:
+            continue  # still before the start
         if _num(row.get('speedInMillimetersPerHour')) <= 0:
             continue  # standing still: pens before the start, or stopped
         draft = max(0.0, _num(row.get('draftSavings')))
@@ -215,6 +240,13 @@ def _result_index(race_data: dict[str, Any]) -> dict[str, tuple[str, dict[str, A
                 continue
             index[zid] = (str(category), row)
     return index
+
+
+def is_finisher(row: dict[str, Any]) -> bool:
+    status = str(row.get('raceStatus') or '').upper()
+    if status in ('DNF', RACE_STATUS_XFER):
+        return False
+    return status == 'FIN' or _num(row.get('finishTime')) > 0
 
 
 def _rider_row(rec: dict[str, Any]) -> dict[str, Any]:
@@ -301,8 +333,13 @@ def build_ride_stats(
             category, result_row = results[zid]
         else:
             cats = subgroup_categories.get(str(rec.get('subgroupId') or ''))
-            if isinstance(cats, list) and len(cats) == 1:
-                category = str(cats[0])
+            cats = [str(c) for c in cats] if isinstance(cats, list) else []
+            profile_cat = str(rec.get('profileCategory') or '').strip()
+            if len(cats) == 1:
+                category = cats[0]
+            elif profile_cat and (not cats or profile_cat in cats):
+                # Shared subgroup and no result row yet: the rider's own division.
+                category = profile_cat
         row = {
             'userId': uid,
             'zwiftId': zid,
@@ -339,6 +376,7 @@ def build_ride_stats(
             and watts > 0
             and not is_virtual_power(result_row.get('powerType'))
             and not result_row.get('flaggedCheating')
+            and is_finisher(result_row)
         ):
             row['avgWatts'] = int(round(watts))
 
@@ -384,6 +422,11 @@ def resolve_subgroup_categories(
     return out
 
 
+def finished_ids_from_results(race_data: dict[str, Any]) -> set[str]:
+    """zwiftIds with a finish in the stored (provisional) results."""
+    return {zid for zid, (_cat, row) in _result_index(race_data).items() if is_finisher(row)}
+
+
 def sample_race(
     db: Any,
     race_id: str,
@@ -392,6 +435,9 @@ def sample_race(
     fetch_rows: Callable[[str], list[dict[str, Any]]],
     registered: dict[str, dict[str, Any]],
     name_for: Callable[[dict[str, Any] | None], str | None],
+    category_for: Callable[[dict[str, Any] | None], str | None] = lambda _p: None,
+    subgroup_starts: dict[str, float | None] | None = None,
+    finished_for: Callable[[str], set[str]] = lambda _sg: set(),
     now_s: float | None = None,
 ) -> bool:
     """Take one sample of every subgroup and fold it into Firestore.
@@ -408,12 +454,23 @@ def sample_race(
     if now_s - _num((current or {}).get('lastSampleAt')) < SAMPLE_INTERVAL_SEC * 0.8:
         return False
 
+    starts = subgroup_starts or {}
     rows_by_subgroup: dict[str, list[dict[str, Any]]] = {}
+    finished_by_subgroup: dict[str, set[str]] = {}
     for subgroup_id in subgroup_categories:
+        start_s = starts.get(subgroup_id)
+        if start_s is not None and now_s < start_s - 60:
+            continue  # nothing can count yet; spare the Zwift call
         try:
             rows_by_subgroup[subgroup_id] = fetch_rows(subgroup_id)
         except Exception:
             logger.warning('ride-stats: live-data fetch failed for %s', subgroup_id, exc_info=True)
+            continue
+        if start_s is None or now_s >= start_s:
+            try:
+                finished_by_subgroup[subgroup_id] = set(finished_for(subgroup_id))
+            except Exception:
+                logger.warning('ride-stats: finisher lookup failed for %s', subgroup_id, exc_info=True)
 
     @gc_firestore.transactional
     def _apply(transaction: Any) -> bool:
@@ -431,6 +488,9 @@ def sample_race(
                 registered=registered,
                 now_s=now_s,
                 name_for=name_for,
+                category_for=category_for,
+                start_s=starts.get(subgroup_id),
+                finished=finished_by_subgroup.get(subgroup_id, set()),
             )
         round_riders(riders)
         transaction.set(ref, {
@@ -440,6 +500,7 @@ def sample_race(
             'sampleCount': int(_num(data.get('sampleCount'))) + 1,
             'intervalSec': SAMPLE_INTERVAL_SEC,
             'subgroupCategories': subgroup_categories,
+            'subgroupStarts': {k: v for k, v in starts.items() if v is not None},
             'riders': riders,
         })
         return True

@@ -114,10 +114,11 @@ def _stats_doc() -> dict:
 RACE = {
     "results": {
         "Diamond": [
-            {"zwiftId": "1", "name": "Anna R", "avgWatts": 290, "powerType": "POWER_METER"},
-            {"zwiftId": "2", "name": "Bo R", "avgWatts": 350, "powerType": "VIRTUAL_POWER"},
-            {"zwiftId": "4", "name": "Dina R", "avgWatts": 310, "disqualified": True},
-            {"zwiftId": "5", "name": "Erik R", "avgWatts": 300, "powerType": "SMART_TRAINER"},
+            {"zwiftId": "1", "name": "Anna R", "avgWatts": 290, "powerType": "POWER_METER", "finishTime": 3_600_000, "raceStatus": "FIN"},
+            {"zwiftId": "2", "name": "Bo R", "avgWatts": 350, "powerType": "VIRTUAL_POWER", "finishTime": 3_590_000, "raceStatus": "FIN"},
+            {"zwiftId": "4", "name": "Dina R", "avgWatts": 310, "disqualified": True, "finishTime": 3_610_000},
+            {"zwiftId": "5", "name": "Erik R", "avgWatts": 300, "powerType": "SMART_TRAINER", "finishTime": 3_620_000},
+            {"zwiftId": "6", "name": "Frida R", "avgWatts": 420, "powerType": "POWER_METER", "finishTime": 0, "raceStatus": "DNF"},
         ]
     }
 }
@@ -129,7 +130,7 @@ def test_build_ride_stats_badges_per_category() -> None:
     badges = diamond["badges"]
     assert badges["hjulslikker"] == {"zwiftId": "2", "name": "Bo R", "value": 48.0}  # DQ'd Dina skipped
     assert badges["frontsvin"] == {"zwiftId": "1", "name": "Anna R", "value": 240}
-    # Bo has virtual power, Dina is DQ'd -> Erik (result-only row) wins.
+    # Bo has virtual power, Dina is DQ'd, Frida did not finish -> Erik wins.
     assert badges["wattmonster"] == {"zwiftId": "5", "name": "Erik R", "value": 300}
     erik = next(r for r in diamond["riders"] if r["zwiftId"] == "5")
     assert erik["kjSaved"] == 0.0
@@ -228,7 +229,7 @@ def test_ride_stats_route_returns_built_payload(app: Flask, monkeypatch: pytest.
 def test_sample_race_folds_rows_and_respects_interval(monkeypatch: pytest.MonkeyPatch) -> None:
     import google.cloud.firestore as gcf
 
-    monkeypatch.setattr(gcf, "transactional", lambda fn: fn)
+    monkeypatch.setattr(gcf, "transactional", lambda fn: fn, raising=False)
     stored: dict = {}
 
     def _snap():
@@ -264,3 +265,93 @@ def test_sample_race_folds_rows_and_respects_interval(monkeypatch: pytest.Monkey
     assert stored["subgroupCategories"] == {"sg1": ["Diamond"]}
     assert stored["riders"]["u1"]["frontSec"] == 3.0
     assert stored["riders"]["u3"]["draftJ"] == 300.0
+
+
+def test_fold_sample_counts_only_from_start_until_finish() -> None:
+    riders: dict = {}
+    start_s = (T0 + 3000) / 1000
+    group = lambda t: [_row(u, 1000 + i, draft=0, power=300, as_of=t) for i, u in enumerate(("u1", "u2", "u3"))]  # noqa: E731
+
+    def fold(t, finished=frozenset()):
+        rs.fold_sample(riders, group(t), subgroup_id="sg1", registered=REGISTERED, now_s=0, start_s=start_s, finished=finished)
+
+    fold(T0)              # pen roll-out, baseline
+    fold(T0 + 3000)       # exactly at the start: still nothing counted
+    assert riders["u1"]["frontSec"] == 0
+    fold(T0 + 6000)
+    assert riders["u1"]["frontSec"] == 3
+    fold(T0 + 9000, finished={"u1", "3"})  # u1 by userId, u3 by zwiftId
+    assert riders["u1"]["frontSec"] == 3 and riders["u1"]["finished"] is True
+    assert riders["u3"]["frontSec"] == 3
+    assert riders["u2"]["frontSec"] == 6
+    fold(T0 + 12000)      # finished stays frozen
+    assert riders["u1"]["frontSec"] == 3
+
+
+def test_fold_sample_start_cuts_interval_that_straddles_start() -> None:
+    riders: dict = {}
+    rows = lambda t: [_row(u, 1000 + i, as_of=t) for i, u in enumerate(("u1", "u2", "u3"))]  # noqa: E731
+    start_s = (T0 + 2000) / 1000
+    for t in (T0, T0 + 3000):
+        rs.fold_sample(riders, rows(t), subgroup_id="sg1", registered=REGISTERED, now_s=0, start_s=start_s)
+    assert riders["u1"]["sampledSec"] == 1
+
+
+def test_shared_subgroup_uses_profile_category() -> None:
+    doc = _stats_doc()
+    doc["riders"]["u3"]["profileCategory"] = "Emerald"
+    out = rs.build_ride_stats("race-1", {}, doc)
+    assert [r["zwiftId"] for r in out["categories"]["Emerald"]["riders"]] == ["3"]
+    assert out["uncategorized"] == []
+    # A profile division outside the subgroup is not trusted.
+    doc["riders"]["u3"]["profileCategory"] = "Diamond"
+    out = rs.build_ride_stats("race-1", {}, doc)
+    assert [r["zwiftId"] for r in out["uncategorized"]] == ["3"]
+
+
+def test_finished_ids_from_results() -> None:
+    assert rs.finished_ids_from_results(RACE) == {"1", "2", "4", "5"}
+
+
+def test_sample_race_skips_zwift_calls_well_before_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    import google.cloud.firestore as gcf
+
+    monkeypatch.setattr(gcf, "transactional", lambda fn: fn, raising=False)
+    ref = MagicMock()
+    snap = MagicMock()
+    snap.exists = False
+    ref.get.return_value = snap
+    db = MagicMock()
+    db.collection.return_value.document.return_value = ref
+    fetched: list[str] = []
+    rs.sample_race(
+        db,
+        "race-1",
+        subgroup_categories={"sg1": ["A"]},
+        fetch_rows=lambda sg: fetched.append(sg) or [],
+        registered=REGISTERED,
+        name_for=lambda p: None,
+        subgroup_starts={"sg1": 10_000.0},
+        now_s=1_000.0,
+    )
+    assert fetched == []
+
+
+def test_subgroup_starts_from_event_info_with_race_date_fallback() -> None:
+    race = {
+        "eventMode": "multi",
+        "date": "2026-11-29T19:00:00+00:00",
+        "eventConfiguration": [
+            {"customCategory": "A", "eventId": "e1"},
+            {"customCategory": "B", "subgroupId": "sgB"},
+        ],
+    }
+    zwift = MagicMock()
+    zwift.get_public_event_info.return_value = {
+        "eventSubgroups": [{"id": "sgA", "eventSubgroupStart": "2026-11-29T19:05:00Z"}]
+    }
+    starts = live_race._subgroup_starts(race, {"sgA": ["A"], "sgB": ["B"]}, zwift)
+    from datetime import datetime, timezone
+
+    assert starts["sgA"] == datetime(2026, 11, 29, 19, 5, tzinfo=timezone.utc).timestamp()
+    assert starts["sgB"] == datetime(2026, 11, 29, 19, 0, tzinfo=timezone.utc).timestamp()

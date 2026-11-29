@@ -13,18 +13,29 @@ import type { RideStatsResponse } from '@/types/rideStats';
  */
 export function useRideStatsQuery(
     raceId: string | null | undefined,
-    { live = false, refetchIntervalInBackground = false }: { live?: boolean; refetchIntervalInBackground?: boolean } = {},
+    {
+        live = false,
+        refetchIntervalInBackground = false,
+        archiveId = null,
+    }: {
+        live?: boolean;
+        refetchIntervalInBackground?: boolean;
+        /** Read an archived race (/historik) instead of a current one. */
+        archiveId?: string | null;
+    } = {},
 ) {
     return useQuery<RideStatsResponse | null>({
-        queryKey: ['ride-stats', raceId, live],
+        queryKey: ['ride-stats', archiveId, raceId, live],
         queryFn: async () => {
-            const qs = live ? '?live=1' : '';
-            const res = await fetch(`${API_URL}/races/${raceId}/ride-stats${qs}`);
+            const url = archiveId
+                ? `${API_URL}/archives/${archiveId}/races/${raceId}/ride-stats`
+                : `${API_URL}/races/${raceId}/ride-stats${live ? '?live=1' : ''}`;
+            const res = await fetch(url);
             if (!res.ok) return null;
             return res.json();
         },
         enabled: !!raceId,
-        refetchInterval: live ? 3_000 : false,
+        refetchInterval: live && !archiveId ? 3_000 : false,
         refetchIntervalInBackground: live && refetchIntervalInBackground,
         staleTime: live ? 0 : 60_000,
     });

@@ -135,7 +135,7 @@ function LiveRacePageContent() {
                 onSelectGroup={handleSelectGroup}
             />
 
-            <LiveRideStatsCard rideStats={rideStats} category={activeCat} liveRiders={liveRiders} />
+            <LiveRideStatsCard rideStats={rideStats} category={activeCat} />
 
             <LiveRaceResultsTable
                 race={liveRaceDoc}

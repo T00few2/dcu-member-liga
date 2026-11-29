@@ -87,10 +87,11 @@ export function useLiveRaceView({
     const liveRiders = useMemo(() => liveRidersResp?.riders ?? [], [liveRidersResp]);
 
     // While the race runs, polling with live=1 is what collects the draft/front
-    // totals on the backend (Frontsvin / Hjulslikker), so every live view drives it.
+    // totals on the backend (Frontsvin / Hjulslikker), so every live view drives
+    // it, also from a hidden tab. The backend throttles samples per race.
     const { data: rideStats } = useRideStatsQuery(currentRace?.id, {
         live: !!currentRace && currentRace.resultsPhase !== 'finalized',
-        refetchIntervalInBackground: refetchInBackground,
+        refetchIntervalInBackground: true,
     });
 
     const laps = activeTab?.laps ?? currentRace?.laps ?? 1;

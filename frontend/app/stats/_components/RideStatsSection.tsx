@@ -102,16 +102,23 @@ export function RideStatsSection({ raceId, categories, defaultCategory, currentU
             {me && (
                 <div className="mb-4 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
                     <span className="font-semibold">Du:</span>{' '}
-                    {[
-                        me.kjSaved > 0 ? `${me.kjSaved.toFixed(1)} kJ sparet i hjul` : null,
-                        me.frontSec > 0 ? `${formatMetric('frontSec', me)} i front` : null,
-                        me.avgWatts ? `${me.avgWatts} W i gns.` : null,
-                    ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Ingen data'}
                     {(() => {
-                        const r = rankOf('kjSaved');
-                        return r ? <span className="text-muted-foreground"> · nr. {r.rank}/{r.of} i hjul</span> : null;
+                        const parts = [
+                            { metric: 'kjSaved' as const, text: me.kjSaved > 0 ? `${me.kjSaved.toFixed(1)} kJ sparet i hjul` : null },
+                            { metric: 'frontSec' as const, text: me.frontSec > 0 ? `${formatMetric('frontSec', me)} i front` : null },
+                            { metric: 'avgWatts' as const, text: me.avgWatts ? `${me.avgWatts} W i gns.` : null },
+                        ].filter((p) => p.text);
+                        if (parts.length === 0) return 'Ingen data';
+                        return parts.map((p, i) => {
+                            const r = rankOf(p.metric);
+                            return (
+                                <span key={p.metric}>
+                                    {i > 0 && ' · '}
+                                    {p.text}
+                                    {r && <span className="text-muted-foreground"> (nr. {r.rank}/{r.of})</span>}
+                                </span>
+                            );
+                        });
                     })()}
                 </div>
             )}
