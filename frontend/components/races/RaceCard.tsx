@@ -229,6 +229,7 @@ export default function RaceCard({
     const resolvedProfileSprintsToShow = resolvedSprintsToShow.map((seg) => {
         const segId = String(seg.id || '').trim();
         if (!segId || eventSegments.length === 0) return seg;
+        if (Number(seg.lap) === 0 && !(Number(seg.count) > 0)) return seg;
 
         const desiredCount = Number.isFinite(seg.count) && seg.count > 0 ? seg.count : 1;
         const desiredDir = normalizeDirectionForMatch(seg.direction, seg.name);

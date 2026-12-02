@@ -17,6 +17,7 @@ import {
     formatDisplayPower,
     formatTime,
     getConfiguredSprintsForCategory,
+    sprintResultLabel,
     normalizeCategoryKey,
     normalizeCriticalPower,
     parsePowerUnit,
@@ -501,7 +502,7 @@ export default function MyStatsPage() {
             row.scatterData.forEach((entry) => {
                 if (!bestSprint || Number(entry.time) < bestSprint.timeSec) {
                     bestSprint = {
-                        label: `${row.sprint.name} #${row.sprint.count}`,
+                        label: sprintResultLabel(row.sprint),
                         riderName: String(entry.name),
                         timeSec: Number(entry.time),
                     };
@@ -544,7 +545,7 @@ export default function MyStatsPage() {
         sprintAnalysisRowsForDisplay.forEach((row) => {
             row.scatterData.forEach((entry) => {
                 rows.push([
-                    `${row.sprint.name} #${row.sprint.count}`,
+                    sprintResultLabel(row.sprint),
                     String(entry.name || ''),
                     String(entry.category || ''),
                     String(entry.rank ?? ''),

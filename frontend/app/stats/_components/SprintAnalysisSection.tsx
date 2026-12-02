@@ -1,7 +1,7 @@
 import { CartesianGrid, Cell, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
 
 import type { ResultEntry } from '@/types/live';
-import { formatConvertedPower, formatDisplayPower, powerAxisLabel, toDisplayPower } from '../_lib/stats-helpers';
+import { formatConvertedPower, formatDisplayPower, powerAxisLabel, sprintResultLabel, toDisplayPower } from '../_lib/stats-helpers';
 import type { PowerUnit, SprintAnalysisRow, SprintXAxisMode, StatsMode } from '../_lib/stats-types';
 import { PowerUnitToggle } from './PowerUnitToggle';
 
@@ -136,7 +136,11 @@ export function SprintAnalysisSection({
                                 <div className="flex justify-between items-center mb-3">
                                     <h4 className="font-semibold text-lg">
                                         {row.sprint.name}{' '}
-                                        <span className="text-sm font-normal text-muted-foreground">#{row.sprint.count}</span>
+                                        <span className="text-sm font-normal text-muted-foreground">
+                                            {Number(row.sprint.lap) === 0 && Number(row.sprint.count) === 0
+                                                ? '(leadin)'
+                                                : `#${row.sprint.count}`}
+                                        </span>
                                     </h4>
                                 </div>
 
@@ -203,7 +207,7 @@ export function SprintAnalysisSection({
                                 ) : (
                                     <>
                                         <h4 className="text-sm font-semibold text-muted-foreground mb-2 text-center">
-                                            {row.sprint.name} #{row.sprint.count} Sammenligning
+                                            {sprintResultLabel(row.sprint)} Sammenligning
                                         </h4>
                                         <ResponsiveContainer width="100%" height="100%">
                                             <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>

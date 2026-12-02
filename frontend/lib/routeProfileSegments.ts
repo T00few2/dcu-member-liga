@@ -105,6 +105,8 @@ export function mergeLapBannerProfileSegments<T extends ProfileSegmentLike>(
         const segId = String(sprint.id || '').trim();
         if (!segId) continue;
 
+        if (Number(sprint.lap) === 0 && !(Number(sprint.count) > 0)) continue;
+
         const desiredCount =
             Number.isFinite(sprint.count) && sprint.count > 0 ? Number(sprint.count) : 1;
         const desiredDir = normalizeProfileSegmentDirection(sprint.direction, sprint.name);

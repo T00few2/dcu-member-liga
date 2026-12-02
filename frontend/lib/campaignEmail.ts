@@ -155,7 +155,7 @@ function sprintRows(race: AnnouncementRace): SprintRow[] {
         .filter((sprint) => sprint?.name)
         .map((sprint) => ({
             name: sprint.name,
-            count: sprint.count || 1,
+            count: Number(sprint.lap) === 0 && Number(sprint.count) === 0 ? 0 : (sprint.count || 1),
             lap: sprint.lap,
             direction: sprint.direction,
         }));
@@ -269,7 +269,8 @@ function sprintMarkup(race: AnnouncementRace, profile: AnnouncementProfile | nul
     if (sprints.length === 0) return '';
     const spans = [...sprintSpans(race, profile, sprints)].sort((a, b) => {
         if (a.displayFrom !== b.displayFrom) return a.displayFrom - b.displayFrom;
-        return (a.sprint.lap || 1) - (b.sprint.lap || 1) || a.sprint.count - b.sprint.count;
+        const lapOf = (lap?: number) => (lap == null ? 1 : lap);
+        return lapOf(a.sprint.lap) - lapOf(b.sprint.lap) || a.sprint.count - b.sprint.count;
     });
     const hasKm = spans.some((span) => Number.isFinite(span.displayFrom));
     const leadIn = profile?.leadInDistance ?? 0;
@@ -284,7 +285,7 @@ function sprintMarkup(race: AnnouncementRace, profile: AnnouncementProfile | nul
             : '';
         return `<tr>
 ${cell(escapeHtml(sprintLabel(span.sprint)), 'left', 'font-weight:bold;')}
-${cell(String(span.sprint.lap || 1), 'center')}
+${cell(span.sprint.lap === 0 ? 'leadin' : String(span.sprint.lap || 1), 'center')}
 ${kmCells}
 </tr>`;
     }).join('');

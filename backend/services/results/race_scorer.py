@@ -168,8 +168,10 @@ class RaceScorer:
         Does ranking by time but does NOT award points yet.
 
         A segment that also finishes on the pen lead-in produces one extra
-        crossing before the first race lap. That crossing is not a configured
-        sprint unless the race explicitly scores lap 0.
+        crossing before the first race lap. That crossing is scored only when
+        the setup includes it as lap 0, count 0. Race-lap counts stay 1, 2, 3…
+        A setup that already numbers the lead-in as count 1 or higher (lap 0
+        with a positive count) is left in that order.
         """
         if not segment_efforts_map or not sprints_config:
             return
@@ -216,20 +218,51 @@ class RaceScorer:
             for entry in valid_entries:
                 entries_by_athlete[str(entry['athleteId'])].append(entry)
 
-            skip_leadin = seg_id_str in leadin_ids and not any(
-                _count_value(s.get('lap')) == 0 for s in sprints_for_seg
+            def _is_sequential_leadin(sprint: SprintConfig) -> bool:
+                # Lap 0 with count 1+ is the road-walk numbering (Mayan Mash).
+                return (
+                    _count_value(sprint.get('lap')) == 0
+                    and (_count_value(sprint.get('count')) or 0) >= 1
+                )
+
+            optional_leadin = next(
+                (
+                    s
+                    for s in sprints_for_seg
+                    if _count_value(s.get('lap')) == 0 and _count_value(s.get('count')) == 0
+                ),
+                None,
             )
+            peel_leadin = seg_id_str in leadin_ids and not any(
+                _is_sequential_leadin(s) for s in sprints_for_seg
+            )
+
+            def _store(athlete_id: str, entry: Any, matching_sprint: SprintConfig) -> None:
+                sprint_key = matching_sprint.get('key') or f"{matching_sprint['id']}_{matching_sprint['count']}"
+                rider = riders_by_id.get(athlete_id)
+                if not rider:
+                    return
+                if 'sprintData' not in rider:
+                    rider['sprintData'] = {}
+                rider['sprintData'][sprint_key] = {
+                    'time': int(entry.get('elapsed', 0)),
+                    'worldTime': int(entry.get('worldTime', 0)),
+                    'avgPower': int(entry.get('avgPower', 0)),
+                }
+
             for athlete_id, entries in entries_by_athlete.items():
                 entries.sort(key=lambda x: int(x.get('worldTime', 0)))
-                # The lead-in pass is the earliest crossing and is not count 1.
-                if skip_leadin and entries:
+                # The lead-in pass is the earliest crossing. It is count 0 when
+                # the setup asks for it, and it is never count 1.
+                if peel_leadin and entries:
+                    leadin_entry = entries[0]
                     entries = entries[1:]
+                    if optional_leadin is not None:
+                        _store(athlete_id, leadin_entry, optional_leadin)
 
-                # Assign to configured sprints. Count 1 is the first race-lap pass.
+                # Count 1 is the first race-lap pass.
                 for i, entry in enumerate(entries):
                     count = i + 1
-
-                    # Find matching sprint config for this count
                     matching_sprint = next(
                         (
                             s
@@ -239,17 +272,7 @@ class RaceScorer:
                         None,
                     )
                     if matching_sprint:
-                        sprint_key = matching_sprint.get('key') or f"{matching_sprint['id']}_{matching_sprint['count']}"
-
-                        rider = riders_by_id.get(athlete_id)
-                        if rider:
-                            if 'sprintData' not in rider: rider['sprintData'] = {}
-
-                            rider['sprintData'][sprint_key] = {
-                                'time': int(entry.get('elapsed', 0)),
-                                'worldTime': int(entry.get('worldTime', 0)),
-                                'avgPower': int(entry.get('avgPower', 0))
-                            }
+                        _store(athlete_id, entry, matching_sprint)
 
     def _calculate_sprint_points(
         self,

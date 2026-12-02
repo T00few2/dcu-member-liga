@@ -10,7 +10,7 @@ import SprintsByLap, {
 } from '@/components/races/SprintsByLap';
 import { mergeElevationProfileWithLapBanners } from '@/lib/routeProfileSegments';
 import { formatTime, formatGap } from '@/app/results/_components/formatTime';
-import { getConfiguredSprintsForCategory, resolveSprintColumns } from '@/lib/sprintColumns';
+import { getConfiguredSprintsForCategory, resolveSprintColumns, sprintResultLabel } from '@/lib/sprintColumns';
 import { segmentModeForDisplay } from '@/lib/racePointsSplit';
 import DeclassifiedBadge, { isRiderDeclassified } from '@/components/DeclassifiedBadge';
 
@@ -96,11 +96,11 @@ export function LiveResultsView({
         const sourceSprints = fromRace.length > 0 ? fromRace : (sprints ?? []);
         if (sourceSprints.length === 0) return key.replace(/_/g, ' ');
         const sprint = sourceSprints.find((s) => s.key === key || `${s.id}_${s.count}` === key || s.id === key);
-        if (sprint) return `${sprint.name} #${sprint.count}`;
+        if (sprint) return sprintResultLabel(sprint);
         const parts = key.split('_');
         if (parts.length >= 2) {
             const match = sourceSprints.find((s) => s.id == parts[0] && s.count == parseInt(parts[1]));
-            if (match) return `${match.name} #${match.count}`;
+            if (match) return sprintResultLabel(match);
         }
         return key.replace(/_/g, ' ');
     };
@@ -293,6 +293,7 @@ export function InfoView({
         return sprints.map((seg) => {
             const segId = String(seg.id || '').trim();
             if (!segId) return seg;
+            if (Number(seg.lap) === 0 && !(Number(seg.count) > 0)) return seg;
             const desiredCount = Number.isFinite(seg.count) && seg.count > 0 ? seg.count : 1;
             const desiredDir = normalizeSprintDirectionForMatch(seg.direction, seg.name);
             const exact = eventSegments.find((e) => {

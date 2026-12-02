@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import type { Race, SelectedSegment, SprintDataEntry } from '@/types/admin';
 import { API_URL } from '@/lib/api';
 import { MIN_WORLDTIME, formatWorldTime, parseTimeStringToTimestamp } from '@/lib/timeFormat';
+import { sprintResultLabel } from '@/lib/sprintColumns';
 import RawDataRaceSelector from './raw-data/RawDataRaceSelector';
 import RawDataResultsEditor from './raw-data/RawDataResultsEditor';
 
@@ -83,7 +84,7 @@ export default function RawDataViewer({ races, onRaceUpdate }: RawDataViewerProp
 
         return segments.map(s => ({
             key: s.key,
-            label: `${s.name} #${s.count}`,
+            label: sprintResultLabel(s),
             altKeys: [`${s.id}_${s.count}`, `${s.id}`].filter(Boolean)
         }));
     }, [selectedRace, selectedCategory]);

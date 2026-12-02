@@ -27,6 +27,11 @@ function segmentDisplayLabel(
     return finishKey && key === finishKey ? `${base} (finish)` : base;
 }
 
+function occurrenceLabel(seg: Segment): string {
+    if (Number(seg.lap) === 0 && Number(seg.count) === 0) return 'leadin';
+    return `Occurrence #${seg.count}`;
+}
+
 export default function SegmentPicker({
     segments,
     selectedSprints,
@@ -38,7 +43,7 @@ export default function SegmentPicker({
     const segmentsByLap = groupSegmentsByLap(segments);
     const finishKey = getFinishSegmentKey(segments, maxLaps);
     const label = segmentType === 'split' ? 'Split Segments' : 'Sprint Segments';
-    const lapLabel = (lapNum: number) => (lapNum === 0 ? 'Lead in' : `Lap ${lapNum}`);
+    const lapLabel = (lapNum: number) => (lapNum === 0 ? 'leadin' : `Lap ${lapNum}`);
 
     if (segments.length === 0) {
         return (
@@ -124,7 +129,7 @@ export default function SegmentPicker({
                                             <div className="text-sm">
                                                 <div className="font-medium text-foreground">{display}</div>
                                                 <div className="text-xs text-muted-foreground">
-                                                    {seg.direction} • Occurrence #{seg.count}
+                                                    {seg.direction} • {occurrenceLabel(seg)}
                                                 </div>
                                             </div>
                                         </label>
@@ -154,7 +159,7 @@ export function CollapsibleSegmentPicker({
     const label = title || (segmentType === 'split' ? 'Split Segments' : 'Sprint Segments');
     const segmentsByLap = groupSegmentsByLap(segments);
     const finishKey = getFinishSegmentKey(segments, maxLaps);
-    const lapLabel = (lapNum: number) => (lapNum === 0 ? 'Lead in' : `Lap ${lapNum}`);
+    const lapLabel = (lapNum: number) => (lapNum === 0 ? 'leadin' : `Lap ${lapNum}`);
 
     return (
         <details className="group border border-input rounded bg-background">
