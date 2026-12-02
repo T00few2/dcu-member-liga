@@ -7,6 +7,7 @@ from typing import Any
 
 from services.zwift import ZwiftService
 from services.zwift_game import ZwiftGameService
+from services.results.leadin_segments import leadin_segment_ids
 from services.results.race_scorer import RaceScorer
 from services.results.constants import (
     CATEGORY_FILTER_ALL,
@@ -1033,7 +1034,9 @@ class ResultsProcessor:
 
     def _get_category_config(self, race_data: dict[str, Any], category: str) -> RaceConfig:
         """Build a RaceConfig for a category, delegating to CategoryConfigResolver."""
-        return CategoryConfigResolver.get_race_config(race_data, category)
+        config = CategoryConfigResolver.get_race_config(race_data, category)
+        config['leadinSegmentIds'] = sorted(leadin_segment_ids(race_data.get('routeId')))
+        return config
 
     def _merge_grouped_sprints(self, source: dict[str, Any]) -> list[dict[str, Any]]:
         merged: list[dict[str, Any]] = []

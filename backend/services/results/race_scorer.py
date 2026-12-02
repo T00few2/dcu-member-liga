@@ -105,7 +105,12 @@ class RaceScorer:
 
         # 4. Process Sprint Data (If fresh data provided)
         if segment_efforts_map:
-            self._map_segment_efforts(active_riders, segment_efforts_map, race_config.get('sprints', []))
+            self._map_segment_efforts(
+                active_riders,
+                segment_efforts_map,
+                race_config.get('sprints', []),
+                leadin_segment_ids=race_config.get('leadinSegmentIds') or [],
+            )
 
         # 5. Calculate Sprint Points (using data on rider objects)
         self._calculate_sprint_points(
@@ -156,13 +161,19 @@ class RaceScorer:
         riders: list[RiderResult],
         segment_efforts_map: dict[str | int, Any],
         sprints_config: list[SprintConfig],
+        leadin_segment_ids: list[str] | None = None,
     ) -> None:
         """
         Maps raw Zwift segment results to rider['sprintData'].
         Does ranking by time but does NOT award points yet.
+
+        A segment that also finishes on the pen lead-in produces one extra
+        crossing before the first race lap. That crossing is not a configured
+        sprint unless the race explicitly scores lap 0.
         """
         if not segment_efforts_map or not sprints_config:
             return
+        leadin_ids = {str(seg_id) for seg_id in (leadin_segment_ids or [])}
 
         # Official results may use UUID-style rider IDs. Keep IDs as strings.
         riders_by_id = {str(r['zwiftId']): r for r in riders if r.get('zwiftId')}
@@ -205,12 +216,18 @@ class RaceScorer:
             for entry in valid_entries:
                 entries_by_athlete[str(entry['athleteId'])].append(entry)
 
+            skip_leadin = seg_id_str in leadin_ids and not any(
+                _count_value(s.get('lap')) == 0 for s in sprints_for_seg
+            )
             for athlete_id, entries in entries_by_athlete.items():
                 entries.sort(key=lambda x: int(x.get('worldTime', 0)))
+                # The lead-in pass is the earliest crossing and is not count 1.
+                if skip_leadin and entries:
+                    entries = entries[1:]
 
-                # Assign to configured sprints
+                # Assign to configured sprints. Count 1 is the first race-lap pass.
                 for i, entry in enumerate(entries):
-                    count = i + 1 # 1-based lap count
+                    count = i + 1
 
                     # Find matching sprint config for this count
                     matching_sprint = next(

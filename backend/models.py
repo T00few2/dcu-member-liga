@@ -222,6 +222,8 @@ class RaceConfig(TypedDict, total=False):
     manualExclusions: list[str]
     sprints: list[SprintConfig]
     segmentType: SegmentType
+    # Segment ids whose first Zwift crossing is the pen lead-in, not race count 1.
+    leadinSegmentIds: list[str]
     type: RaceType
     # Included so LeagueEngine can resolve category-specific sprint config
     eventMode: EventMode
