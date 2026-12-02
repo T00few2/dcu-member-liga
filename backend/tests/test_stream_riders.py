@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -212,8 +213,9 @@ def test_add_routes_to_category_pen(fake_db: FakeDB) -> None:
 
 
 def test_finished_races_are_left_alone(fake_db: FakeDB) -> None:
+    upcoming = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S")
     fake_db.add_race("old", {**THE_CLASSIC_RACE, "name": "Old", "date": "2020-01-01T18:00:00"})
-    fake_db.add_race("new", {**THE_CLASSIC_RACE, "name": "New", "date": "2026-12-01T18:00:00"})
+    fake_db.add_race("new", {**THE_CLASSIC_RACE, "name": "New", "date": upcoming})
     zwift = FakeZwift()
     payload = sr.add_stream_rider(
         zwift_id="9990001",
