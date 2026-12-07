@@ -5,7 +5,10 @@ import { useAuth } from '@/lib/auth-context';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ToastProvider';
 import { API_URL } from '@/lib/api';
-import { useWeightVerificationsListQuery } from '@/hooks/queries/useWeightVerificationsListQuery';
+import {
+    useWeightVerificationsListQuery,
+    type WeightVerificationsList,
+} from '@/hooks/queries/useWeightVerificationsListQuery';
 import { useRacesQuery } from '@/hooks/queries/useRacesQuery';
 import { useLeagueSettingsQuery } from '@/hooks/queries/useLeagueSettingsQuery';
 import ComposeEmailModal from '@/components/admin/ComposeEmailModal';
@@ -17,6 +20,7 @@ import WeightVerificationList, {
 import WeightVerificationDetail, {
     RevisitState,
 } from './weight-verification/WeightVerificationDetail';
+import { applyReviewedVerification } from './weight-verification/utils';
 
 interface RaceOption {
     id: string;
@@ -173,7 +177,7 @@ export default function WeightVerificationManager() {
             const data = await res.json();
             if (res.ok) {
                 showToast(data.message || 'Verification triggered!', 'success');
-                await queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
             } else {
                 showToast(data.message || 'Failed to trigger', 'error');
             }
@@ -222,7 +226,14 @@ export default function WeightVerificationManager() {
 
             if (res.ok) {
                 showToast('Verification request revoked', 'success');
-                await queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
+                queryClient.setQueryData(
+                    ['admin', 'weight-verifications'],
+                    (current: WeightVerificationsList | undefined) =>
+                        current
+                            ? { ...current, requests: current.requests.filter((row) => row.id !== id) }
+                            : current,
+                );
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
             } else {
                 const data = await res.json();
                 showToast(data.message || 'Failed to revoke', 'error');
@@ -262,7 +273,12 @@ export default function WeightVerificationManager() {
             if (res.ok) {
                 showToast(`Rider ${action}d successfully`, 'success');
                 setRejectionReasons(prev => { const next = { ...prev }; delete next[id]; return next; });
-                await queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
+                queryClient.setQueryData(
+                    ['admin', 'weight-verifications'],
+                    (current: WeightVerificationsList | undefined) =>
+                        applyReviewedVerification(current, id, action, reviewReason, weighInDate),
+                );
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'weight-verifications'] });
                 return true;
             } else {
                 const data = await res.json();

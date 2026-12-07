@@ -4,9 +4,11 @@ from extensions import db
 from authz import require_admin, verify_user_token, AuthzError
 import uuid
 import random
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from services.user_service import UserService
+from services.user_service import User, UserService
 from services.liga_categories_core import verification_category_names
 from services.weight_verification import (
     WeightSubmitError,
@@ -346,44 +348,139 @@ def _extract_weight_kg_from_user(user_dict: dict[str, Any]) -> float | None:
     return round(val, 1) if val > 0 else None
 
 
-def _resolve_latest_race_weight_for_rider(zwift_id: str, user_dict: dict[str, Any]) -> tuple[float | None, str | None, str | None]:
+# Pending, approved, and rejected lists all show a race weight. Scanning every
+# race document once per rider made each approve/reject wait on a full reload.
+_RACE_WEIGHT_INDEX_TTL_S = 120.0
+_FINISHER_USER_FIELDS = ["zwiftId", "registration", "verification"]
+_race_weight_index_lock = threading.Lock()
+_race_weight_index_cache: tuple[float, dict[str, tuple[float | None, str | None, str | None]]] | None = None
+
+
+def clear_race_weight_index_cache() -> None:
+    global _race_weight_index_cache
+    with _race_weight_index_lock:
+        _race_weight_index_cache = None
+
+
+def _chunks(items: list[str], size: int) -> list[list[str]]:
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def _build_latest_race_weight_index() -> dict[str, tuple[float | None, str | None, str | None]]:
+    """Latest race-result weight per zwiftId, from one pass over races."""
+    best_weight: dict[str, float | None] = {}
+    best_name: dict[str, str | None] = {}
+    best_date: dict[str, str | None] = {}
+    best_ts: dict[str, float] = {}
     if not db:
-        return _extract_weight_kg_from_user(user_dict), None, None
+        return {}
 
-    best_weight: float | None = None
-    best_name: str | None = None
-    best_date_raw: str | None = None
-    best_ts = float("-inf")
-    target_id = str(zwift_id or "").strip()
-    if not target_id:
-        return _extract_weight_kg_from_user(user_dict), None, None
-
+    started = time.perf_counter()
     for race_doc in db.collection("races").stream():
         race = race_doc.to_dict() or {}
         race_date_raw = str(race.get("date") or "")
         race_dt = _parse_race_datetime(race.get("date")) or _parse_race_datetime(race.get("resultsUpdatedAt"))
         race_ts = race_dt.timestamp() if race_dt else float("-inf")
+        race_name = str(race.get("name") or "")
+        date_raw = race_date_raw or (race_dt.isoformat() if race_dt else None)
         results = race.get("results") or {}
         if not isinstance(results, dict):
             continue
         for riders in results.values():
             if not isinstance(riders, list):
                 continue
+            seen_in_category: set[str] = set()
             for row in riders:
-                if str((row or {}).get("zwiftId") or "").strip() != target_id:
+                if not isinstance(row, dict):
                     continue
+                zid = str(row.get("zwiftId") or "").strip()
+                if not zid or zid in seen_in_category:
+                    continue
+                seen_in_category.add(zid)
                 weight = _extract_weight_kg_from_row(row)
-                # Keep latest race match; prefer rows that actually include a weight.
-                if (weight is not None and race_ts >= best_ts) or (best_weight is None and race_ts > best_ts):
-                    best_weight = weight
-                    best_name = str(race.get("name") or "")
-                    best_date_raw = race_date_raw or (race_dt.isoformat() if race_dt else None)
-                    best_ts = race_ts
-                break
+                prev_ts = best_ts.get(zid, float("-inf"))
+                has_prev = zid in best_ts
+                prev_weight = best_weight.get(zid) if has_prev else None
+                # Latest row that actually has a weight. A later result with no
+                # weight must not hide an earlier one, regardless of stream order.
+                if weight is not None and (not has_prev or prev_weight is None or race_ts >= prev_ts):
+                    best_weight[zid] = weight
+                    best_name[zid] = race_name
+                    best_date[zid] = date_raw
+                    best_ts[zid] = race_ts
+                elif weight is None and (not has_prev or (prev_weight is None and race_ts > prev_ts)):
+                    best_weight[zid] = None
+                    best_name[zid] = race_name
+                    best_date[zid] = date_raw
+                    best_ts[zid] = race_ts
 
-    if best_weight is None:
-        best_weight = _extract_weight_kg_from_user(user_dict)
-    return best_weight, best_name, best_date_raw
+    index = {
+        zid: (best_weight[zid], best_name[zid], best_date[zid])
+        for zid in best_ts
+    }
+    logger.info(
+        "Built race weight index for %s riders in %.1fs",
+        len(index),
+        time.perf_counter() - started,
+    )
+    return index
+
+
+def _latest_race_weight_index() -> dict[str, tuple[float | None, str | None, str | None]]:
+    global _race_weight_index_cache
+    now = time.monotonic()
+    with _race_weight_index_lock:
+        cached = _race_weight_index_cache
+        if cached is not None and now - cached[0] < _RACE_WEIGHT_INDEX_TTL_S:
+            return cached[1]
+        index = _build_latest_race_weight_index()
+        _race_weight_index_cache = (time.monotonic(), index)
+        return index
+
+
+def _resolve_latest_race_weight_for_rider(zwift_id: str, user_dict: dict[str, Any]) -> tuple[float | None, str | None, str | None]:
+    profile_weight = _extract_weight_kg_from_user(user_dict)
+    target_id = str(zwift_id or "").strip()
+    if not target_id or not db:
+        return profile_weight, None, None
+
+    weight, name, date_raw = _latest_race_weight_index().get(target_id, (None, None, None))
+    if weight is None:
+        weight = profile_weight
+    return weight, name, date_raw
+
+
+def _remember_finisher_user(found: dict[str, User], covered: set[str], user: User) -> None:
+    if not user.id:
+        return
+    found[str(user.id)] = user
+    covered.add(str(user.id))
+    zid = str(user.zwift_id or "").strip()
+    if zid:
+        covered.add(zid)
+
+
+def _load_users_for_finisher_ids(finisher_ids: set[str]) -> list[User]:
+    """Load only the finishers being sampled, not every registered user."""
+    ids = [str(i).strip() for i in finisher_ids if str(i).strip()]
+    if not ids or not db:
+        return []
+
+    found: dict[str, User] = {}
+    covered: set[str] = set()
+    for chunk in _chunks(ids, 100):
+        refs = [db.collection("users").document(i) for i in chunk]
+        snaps = db.get_all(refs, field_paths=_FINISHER_USER_FIELDS)
+        for snap in snaps:
+            if getattr(snap, "exists", False):
+                _remember_finisher_user(found, covered, User(doc_snapshot=snap))
+
+    missing = [i for i in ids if i not in covered]
+    for chunk in _chunks(missing, 30):
+        query = db.collection("users").where("zwiftId", "in", chunk).select(_FINISHER_USER_FIELDS)
+        for snap in query.stream():
+            _remember_finisher_user(found, covered, User(doc_snapshot=snap))
+    return list(found.values())
 
 @verification_bp.route('/admin/verification/trigger', methods=['POST'])
 def trigger_verification():
@@ -442,8 +539,8 @@ def trigger_verification():
                 'verificationCategories': sorted(verification_cats),
             }), 400
 
-        # 1. Get all eligible users from selected race finishers (registered, not pending/submitted)
-        all_users = UserService.get_all_participants(limit=2000) # Fetch all active
+        # 1. Eligible finishers from the selected race (registered, not already pending/submitted)
+        all_users = _load_users_for_finisher_ids(finisher_ids)
         
         valid_days = load_weight_verification_valid_days(db)
         today = copenhagen_today()
