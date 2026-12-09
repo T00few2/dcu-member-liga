@@ -849,6 +849,7 @@
       "name": "User Example",
       "club": "Example Club",
       "ligaCategory": "Ruby",
+      "divisionRating": "league",
       "status": "pending",
       "signedUpAt": "2026-05-19T18:30:00+00:00",
       "zwiftRegisteredAt": null,

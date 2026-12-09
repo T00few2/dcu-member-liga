@@ -1397,6 +1397,11 @@
           "type": "string",
           "description": "Snapshot of effective liga category at last write/sync"
         },
+        "divisionRating": {
+          "type": "string",
+          "enum": ["league", "velo2"],
+          "description": "Rating ligaCategory was taken from (vELO2 special races use vELO2 divisions). Missing on older signups = league. Results ignore a signup taken under the race's other rating."
+        },
         "status": {
           "type": "string",
           "enum": ["pending", "registered", "failed"]
