@@ -99,6 +99,8 @@ export interface Race {
     segmentType?: SegmentType;
     stageRaceId?: string;
     stageIndex?: number;
+    /** Present when the race belongs to a special event (does not count). */
+    special?: RaceSpecialMarker;
     results?: Record<string, RaceResult[]>;
     manualDQs?: string[];
     manualDeclassifications?: string[];
@@ -161,7 +163,15 @@ export interface FinishAudit {
     issues?: FinishAuditIssue[];
 }
 
-export type SeasonClass = 'tour' | 'monument' | 'wt_classic';
+export type SeasonClass = 'tour' | 'monument' | 'wt_classic' | 'special';
+/** Which rating sets divisions for a special event's races. */
+export type DivisionRating = 'league' | 'velo2';
+
+/** Set by the Events API on races attached to a special (non-counting) event. */
+export interface RaceSpecialMarker {
+    eventId: string;
+    divisionRating: DivisionRating;
+}
 
 export interface SeasonRankPointRange {
     from: number;
@@ -194,6 +204,8 @@ export interface StageRace {
     id: string;
     name: string;
     seasonClass: SeasonClass;
+    /** Special events only: which rating sets divisions. */
+    divisionRating?: DivisionRating;
     bestRacesCount: number;
     resultsPhase?: ResultsPhase;
     /** Event GC entries (same shape as league standings entries). */

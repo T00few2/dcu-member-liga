@@ -17,6 +17,7 @@ from services.results.classification_standings import (
 from services.results.league_engine import LeagueEngine
 from services.results.race_scorer import RaceScorer
 from services.results.season_engine import SeasonEngine, season_mode_enabled
+from services.results.special_races import counting_events, counting_races_by_id
 from services.results.stage_race_ops import (
     calculate_event_gc,
     load_races_by_id,
@@ -98,17 +99,20 @@ def build_women_view(
         best = int(event.get("bestRacesCount") or 1)
         event["standings"] = calculate_event_gc(settings, stages, best)
 
-    season_mode = season_mode_enabled(settings, len(events))
+    # Special events get a women GC above, but never feed the season table.
+    season_events = counting_events(events)
+    season_races = counting_races_by_id(rescored)
+    season_mode = season_mode_enabled(settings, len(season_events))
     if season_mode:
-        standings = SeasonEngine(settings).calculate_standings(events, rescored)
+        standings = SeasonEngine(settings).calculate_standings(season_events, season_races)
     else:
-        standings = LeagueEngine(settings).calculate_standings(list(rescored.values()))
+        standings = LeagueEngine(settings).calculate_standings(list(season_races.values()))
 
     standings = apply_classification_standings(
         standings,
-        rescored,
+        season_races,
         season_mode=season_mode,
-        stage_race_ids={str(event.get("id") or "") for event in events},
+        stage_race_ids={str(event.get("id") or "") for event in season_events},
         catalogs=list(catalogs or []),
         markers_by_id=markers_by_id,
     )

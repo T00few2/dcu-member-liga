@@ -10,6 +10,7 @@ from typing import Any
 import pytz
 
 from extensions import db, get_zwift_service
+from services.results.special_races import race_uses_velo2, velo2_category, velo2_division
 
 import logging
 
@@ -234,6 +235,46 @@ def _batch_unregister(zwift_service, subgroup_id: str, public_ids: list[str]) ->
     return last_status, last_payload if isinstance(last_payload, dict) else {}
 
 
+NO_VELO2_ERROR = (
+    "Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb."
+)
+
+
+def _refresh_velo2(user_data: dict[str, Any], user_doc_id: str) -> dict[str, Any]:
+    """Fetch one rider from ZwiftRacing and store the vELO2 fields. Never raises."""
+    zwift_id = str(user_data.get("zwiftId") or user_doc_id or "").strip()
+    if not zwift_id:
+        return user_data
+    try:
+        from extensions import zr_service
+        from services.zwiftracing import velo2_fields_from_payload
+
+        payload = zr_service.get_rider_data(zwift_id) or {}
+        if "velo" not in payload:
+            payload = payload.get("data") or payload
+        fields = velo2_fields_from_payload(payload)
+        if db and user_doc_id:
+            db.collection("users").document(str(user_doc_id)).set(
+                {"zwiftRacing": fields}, merge=True,
+            )
+        return {**user_data, "zwiftRacing": {**(user_data.get("zwiftRacing") or {}), **fields}}
+    except Exception as exc:
+        logger.warning("vELO2 refresh failed for %s: %s", zwift_id, exc)
+        return user_data
+
+
+def signup_category(race_data: dict[str, Any], user_data: dict[str, Any]) -> str:
+    """Division a rider races in for this race.
+
+    Special events with divisionRating == "velo2" use the rider's vELO2
+    category, named like the series ("1. Division" … "10. Division"). All
+    other races use the effective league division.
+    """
+    if race_uses_velo2(race_data):
+        return velo2_division(user_data) or ""
+    return _routing()._resolve_effective_user_category(user_data.get("ligaCategory")) or ""
+
+
 def _write_signup(race_id: str, zwift_id: str, payload: dict[str, Any]) -> None:
     _signups_col(race_id).document(str(zwift_id)).set(payload, merge=True)
 
@@ -247,8 +288,11 @@ def _register_one(
     zwift_service,
     existing: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    races_mod = _routing()
-    user_category = races_mod._resolve_effective_user_category(user_data.get("ligaCategory"))
+    if race_uses_velo2(race_data) and not velo2_category(user_data):
+        user_data = _refresh_velo2(user_data, user_doc_id)
+        if not velo2_category(user_data):
+            raise SignupError(NO_VELO2_ERROR, 400)
+    user_category = signup_category(race_data, user_data)
     zwift_id = _zwift_id(user_data, user_doc_id)
     zwift_user_id = _zwift_user_id(user_data)
     name = str(user_data.get("name") or "").strip()
@@ -522,7 +566,6 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         raise SignupError("No Zwift event configured for this race", 400)
 
     zwift_service = get_zwift_service()
-    races_mod = _routing()
 
     registered = 0
     failed = 0
@@ -557,7 +600,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         status = str(data.get("status") or "")
         stored_sg = str(data.get("subgroupId") or "").strip()
         public_id = str(data.get("zwiftUserId") or _zwift_user_id(user_data) or "").strip()
-        category = races_mod._resolve_effective_user_category(user_data.get("ligaCategory")) if user_data else str(data.get("ligaCategory") or "")
+        category = signup_category(race_data, user_data) if user_data else str(data.get("ligaCategory") or "")
 
         if status == SIGNUP_REGISTERED and not include_reroutes:
             skipped += 1
@@ -838,6 +881,9 @@ def reroute_open_signups(
         if not getattr(race_doc, "exists", False):
             continue
         race_data = race_doc.to_dict() or {}
+        if race_uses_velo2(race_data):
+            # vELO2 races do not follow the league division.
+            continue
         race_name = str(race_data.get("name") or race_id)
         entry = {"raceId": race_id, "raceName": race_name}
         if is_race_past(race_data, now):

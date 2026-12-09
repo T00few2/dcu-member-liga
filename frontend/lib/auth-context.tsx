@@ -19,6 +19,8 @@ import { API_URL } from './api';
 interface AuthContextType {
   user: User | null;
   userCategory: string | null;
+  /** Division in vELO2 special events (e.g. "4. Division"), from the rider's vELO2. */
+  userVelo2Division: string | null;
   loading: boolean;
   isRegistered: boolean;
   isAdmin: boolean;
@@ -46,6 +48,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   user: null,
   userCategory: null,
+  userVelo2Division: null,
   loading: true,
   isRegistered: false,
   isAdmin: false,
@@ -72,6 +75,7 @@ const AuthContext = createContext<AuthContextType>({
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userCategory, setUserCategory] = useState<string | null>(null);
+  const [userVelo2Division, setUserVelo2Division] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRegistered, setIsRegistered] = useState(false);
   const [realIsAdmin, setRealIsAdmin] = useState(false);
@@ -107,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setRequiredDataPolicyVersion(requiredPolicy || null);
         setRequiredPublicResultsConsentVersion(requiredPublic || null);
         setUserCategory(data?.ligaCategory?.category || null);
+        setUserVelo2Division(data?.velo2Division || null);
         const policyOk = !!requiredPolicy && (data.dataPolicyVersion === requiredPolicy) && !!data.acceptedDataPolicy;
         const publicOk = !!requiredPublic && (data.publicResultsConsentVersion === requiredPublic) && !!data.acceptedPublicResults;
         setNeedsConsentUpdate(!(policyOk && publicOk));
@@ -316,7 +321,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, userCategory, loading, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
+      user, userCategory, userVelo2Division, loading, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
       requiredDataPolicyVersion, requiredPublicResultsConsentVersion,
       authIntent, clearAuthIntent, signInWithGoogle, signInWithZwift, completeZwiftSignIn, isZwiftOnlyLogin, logOut, refreshProfile, refreshClaims,
       isImpersonating, toggleImpersonation, weightVerificationStatus,

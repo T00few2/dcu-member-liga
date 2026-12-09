@@ -202,6 +202,8 @@ export interface Race {
     segmentType?: SegmentType;
     stageRaceId?: string;
     stageIndex?: number;
+    /** Present when the race belongs to a special event (does not count). */
+    special?: import('./admin').RaceSpecialMarker;
     manualDQs?: string[];
     manualDeclassifications?: string[];
     manualExclusions?: string[];

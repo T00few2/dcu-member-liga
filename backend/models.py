@@ -305,7 +305,8 @@ class LeagueSettings(TypedDict, total=False):
     classificationJerseys: dict[str, Any]
 
 
-SeasonClass = Literal['tour', 'monument', 'wt_classic']
+SeasonClass = Literal['tour', 'monument', 'wt_classic', 'special']
+DivisionRating = Literal['league', 'velo2']
 ResultsPhase = Literal['provisional', 'finalized']
 
 
@@ -348,6 +349,7 @@ class StageRaceDoc(TypedDict, total=False):
     schemaVersion: int
     name: str
     seasonClass: SeasonClass
+    divisionRating: DivisionRating  # special events only; default 'league'
     bestRacesCount: int
     resultsPhase: ResultsPhase
     standings: LeagueStandings  # Event GC (inner map)
@@ -464,6 +466,12 @@ class ZwiftRacingProfile(TypedDict, total=False):
     max30Rating: str | int  # stored as max(ZR max30, currentRating)
     max90Rating: str | int
     phenotype: str
+    velo2Rating: float | None          # ZR velo.race (vELO2, 0-1000 scale)
+    velo2Category: str | None          # ZR velo.category.name
+    velo2CategoryNumber: int | None    # ZR velo.category.number (1 = Diamond)
+    velo2Max30Rating: float | None     # ZR velo.max30.rating
+    velo2Max30Category: str | None     # ZR velo.max30.open.name
+    velo2WomensCategory: str | None    # ZR velo.max30.womens.name
     updatedAt: Any
 
 

@@ -131,6 +131,12 @@ function ScheduleBlocks({
                                     {classLabel}
                                 </span>
                             )}
+                            {block.event.seasonClass === 'special' && (
+                                <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-800 bg-amber-50 border border-amber-300 px-2 py-0.5 rounded dark:text-amber-200 dark:bg-amber-950/40 dark:border-amber-800">
+                                    Tæller ikke i sæsonen
+                                    {block.event.divisionRating === 'velo2' ? ' · divisioner efter vELO2' : ''}
+                                </span>
+                            )}
                             {block.event.resultsPhase === 'finalized' && (
                                 <span className="text-xs text-muted-foreground">Afsluttet</span>
                             )}

@@ -10,6 +10,7 @@ from extensions import db, stats_queue
 from services.division_agent import queue as division_queue
 from services.category_engine import ZR_CATEGORIES, assignment_floor_category, cats_from_defs, serialize_liga_category
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
+from services.results.special_races import velo2_division
 from services.policy_store import (
     POLICY_DATA_POLICY,
     POLICY_PUBLIC_RESULTS,
@@ -169,6 +170,8 @@ def get_profile():
                         else "strava"
                     ),
                     "ligaCategory": lc,
+                    # Division in vELO2 special events (e.g. "4. Division"); None without vELO2.
+                    "velo2Division": velo2_division(user._data),
                 }
             ),
             200,

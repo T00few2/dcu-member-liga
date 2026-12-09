@@ -33,6 +33,12 @@ from services.results.classification_standings import (
     load_profile_catalogs,
 )
 from services.results.season_engine import SeasonEngine, season_mode_enabled
+from services.results.special_races import (
+    counting_events,
+    counting_races_by_id,
+    race_uses_velo2,
+    velo2_division,
+)
 from services.results.stage_race_ops import (
     load_races_by_id,
     load_stage_races,
@@ -188,6 +194,8 @@ class ResultsProcessor:
                 registered_riders[str(conn_user_id)] = data
 
         logger.info(f"Found {len(registered_riders)} registered riders in database.")
+        # vELO2 special events place riders by their vELO2 division, not the league one.
+        self._division_velo2 = race_uses_velo2(race_data)
         signup_categories = self._load_signup_categories(race_id)
 
         # 4. Process Each Source
@@ -495,13 +503,22 @@ class ResultsProcessor:
                     except Exception as e:
                         logger.error(f"Error updating event GC for {linked}: {e}")
 
-        season_mode = season_mode_enabled(settings, len(stage_races))
+        # Special (non-counting) events keep their own GC above but never feed the season.
+        season_events = counting_events(stage_races)
+        season_races = counting_races_by_id(races_by_id)
+
+        season_mode = season_mode_enabled(settings, len(season_events))
         if season_mode:
-            standings = SeasonEngine(settings).calculate_standings(stage_races, races_by_id)
+            standings = SeasonEngine(settings).calculate_standings(season_events, season_races)
         else:
-            races_data = list(races_by_id.values())
+            races_data = list(season_races.values())
             engine = LeagueEngine(settings)
-            standings = engine.calculate_standings(races_data, override_race_id, override_race_data)
+            override_counts = override_race_id in season_races
+            standings = engine.calculate_standings(
+                races_data,
+                override_race_id if override_counts else None,
+                override_race_data if override_counts else None,
+            )
 
         try:
             catalogs = load_profile_catalogs(self.db)
@@ -515,9 +532,9 @@ class ResultsProcessor:
             markers_by_id = {}
         return apply_classification_standings(
             standings,
-            races_by_id,
+            season_races,
             season_mode=season_mode,
-            stage_race_ids={str(event.get("id") or "") for event in stage_races},
+            stage_race_ids={str(event.get("id") or "") for event in season_events},
             catalogs=catalogs,
             markers_by_id=markers_by_id,
         )
@@ -1198,6 +1215,8 @@ class ResultsProcessor:
     def _effective_registered_category(self, rider_doc: dict[str, Any] | None) -> str | None:
         if not rider_doc:
             return None
+        if getattr(self, '_division_velo2', False):
+            return velo2_division(rider_doc)
         name = effective_liga_category_name(rider_doc.get('ligaCategory') or {}, self._rank_cats)
         return name or None
 

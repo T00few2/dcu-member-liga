@@ -17,6 +17,11 @@ from services.request_models import (
 )
 from services.results.constants import RESULTS_PHASE_PROVISIONAL
 from services.results_processor import ResultsProcessor
+from services.results.special_races import (
+    event_division_rating,
+    is_special_event,
+    special_marker,
+)
 from services.results.stage_race_ops import (
     finalize_event,
     load_races_by_id,
@@ -33,6 +38,13 @@ stage_races_bp = Blueprint("stage_races", __name__)
 
 def _require_admin():
     require_admin(request)
+
+
+def _race_special_update(event: dict[str, Any]) -> dict[str, Any]:
+    """Race fields for a race attached to ``event``: set or clear ``special``."""
+    if is_special_event(event):
+        return {"special": special_marker(event)}
+    return {"special": firestore.DELETE_FIELD}
 
 
 def _event_payload(event_id: str, data: dict[str, Any], stages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -109,6 +121,8 @@ def create_stage_race():
             "standings": {},
             "updatedAt": firestore.SERVER_TIMESTAMP,
         })
+        if body.seasonClass == "special":
+            payload["divisionRating"] = body.divisionRating
         _, ref = db.collection("stageRaces").add(payload)
         # Do not echo SERVER_TIMESTAMP sentinels in the JSON response.
         return jsonify({
@@ -118,6 +132,7 @@ def create_stage_race():
                 "id": ref.id,
                 "name": body.name,
                 "seasonClass": body.seasonClass,
+                **({"divisionRating": body.divisionRating} if body.seasonClass == "special" else {}),
                 "bestRacesCount": body.bestRacesCount,
                 "resultsPhase": RESULTS_PHASE_PROVISIONAL,
                 "standings": {},
@@ -156,8 +171,25 @@ def update_stage_race(event_id: str):
             update["seasonClass"] = body.seasonClass
         if body.bestRacesCount is not None:
             update["bestRacesCount"] = body.bestRacesCount
+        if body.divisionRating is not None:
+            update["divisionRating"] = body.divisionRating
 
+        before = {**(doc.to_dict() or {}), "id": event_id}
+        after = {**before, **update}
         ref.set(with_schema_version(update), merge=True)
+
+        # Keep the denormalized race.special marker in step with the event.
+        if (
+            is_special_event(before) != is_special_event(after)
+            or event_division_rating(before) != event_division_rating(after)
+        ):
+            for stage in stages_for_event(load_races_by_id(db), event_id):
+                rid = str(stage.get("id") or "")
+                if rid:
+                    db.collection("races").document(rid).set(
+                        _race_special_update(after), merge=True,
+                    )
+            ResultsProcessor(db, None, None).recalculate_season_standings()
 
         if body.bestRacesCount is not None:
             settings = (db.collection("league").document("settings").get().to_dict() or {})
@@ -197,7 +229,11 @@ def delete_stage_race(event_id: str):
             rid = str(stage.get("id") or "")
             if rid:
                 db.collection("races").document(rid).set(
-                    {"stageRaceId": firestore.DELETE_FIELD, "stageIndex": firestore.DELETE_FIELD},
+                    {
+                        "stageRaceId": firestore.DELETE_FIELD,
+                        "stageIndex": firestore.DELETE_FIELD,
+                        "special": firestore.DELETE_FIELD,
+                    },
                     merge=True,
                 )
 
@@ -259,10 +295,15 @@ def set_stage_race_stages(event_id: str):
             rid = str(stage.get("id") or "")
             if rid and rid not in desired_ids:
                 db.collection("races").document(rid).set(
-                    {"stageRaceId": firestore.DELETE_FIELD, "stageIndex": firestore.DELETE_FIELD},
+                    {
+                        "stageRaceId": firestore.DELETE_FIELD,
+                        "stageIndex": firestore.DELETE_FIELD,
+                        "special": firestore.DELETE_FIELD,
+                    },
                     merge=True,
                 )
 
+        attach_event = {**(event_doc.to_dict() or {}), "id": event_id}
         for race_id, idx in desired:
             race_ref = db.collection("races").document(race_id)
             race_doc = race_ref.get()
@@ -274,7 +315,12 @@ def set_stage_race_stages(event_id: str):
                     "message": f"Race {race_id} is already attached to another event",
                 }), 409
             race_ref.set(
-                {"stageRaceId": event_id, "stageIndex": idx, "updatedAt": firestore.SERVER_TIMESTAMP},
+                {
+                    "stageRaceId": event_id,
+                    "stageIndex": idx,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                    **_race_special_update(attach_event),
+                },
                 merge=True,
             )
 

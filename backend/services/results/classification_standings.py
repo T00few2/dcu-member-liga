@@ -19,6 +19,7 @@ from typing import Any
 
 from services.category_config import CategoryConfigResolver
 from services.results.constants import RESULTS_PHASE_FINALIZED
+from services.results.special_races import is_special_race
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +272,8 @@ def _ensure_classification_fields(entry: dict[str, Any]) -> None:
 
 
 def _race_counts(race: dict[str, Any], *, season_mode: bool, stage_race_ids: set[str]) -> bool:
+    if is_special_race(race):
+        return False
     phase = str(race.get("resultsPhase") or "").strip().lower()
     if season_mode:
         parent = str(race.get("stageRaceId") or "")

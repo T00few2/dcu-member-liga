@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { User } from 'firebase/auth';
 import { API_URL } from '@/lib/api';
-import type { LeagueSettings, LoadingStatus, Race, SeasonClass, StageRace } from '@/types/admin';
+import type { DivisionRating, LeagueSettings, LoadingStatus, Race, SeasonClass, StageRace } from '@/types/admin';
 import RaceDefaultsEditor from './RaceDefaultsEditor';
 
 interface EventsTabProps {
@@ -20,7 +20,41 @@ const CLASS_LABELS: Record<SeasonClass, string> = {
     tour: 'Tour (etaper + samlet)',
     monument: 'Monument (1-dags)',
     wt_classic: 'Klassiker (1-dags)',
+    special: 'Special (tæller ikke i sæsonen)',
 };
+
+const DIVISION_RATING_OPTIONS: Record<DivisionRating, string> = {
+    league: 'Liga-divisioner',
+    velo2: 'vELO2 (ZwiftRacing)',
+};
+
+function DivisionRatingSelect({
+    value,
+    onChange,
+}: {
+    value: DivisionRating;
+    onChange: (value: DivisionRating) => void;
+}) {
+    return (
+        <div>
+            <label className="block text-sm font-medium mb-1">Divisioner efter</label>
+            <select
+                value={value}
+                onChange={e => onChange(e.target.value as DivisionRating)}
+                className="w-full p-2 border border-input rounded bg-background"
+            >
+                {(Object.keys(DIVISION_RATING_OPTIONS) as DivisionRating[]).map(key => (
+                    <option key={key} value={key}>{DIVISION_RATING_OPTIONS[key]}</option>
+                ))}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">
+                Løbene tæller ikke i sæsonstilling, trøjer eller divisionslås. Med vELO2 placeres
+                rytterne ved tilmelding i en division ud fra deres vELO2 (samme divisionsnavne som i
+                sæsonen, fx &quot;3. Division&quot;) — opsæt løbenes kategorier som til et normalt løb.
+            </p>
+        </div>
+    );
+}
 
 function phaseBadge(phase?: string) {
     const p = (phase || 'provisional').toLowerCase();
@@ -51,9 +85,11 @@ export default function EventsTab({
     const [createName, setCreateName] = useState('');
     const [createClass, setCreateClass] = useState<SeasonClass>('tour');
     const [createBest, setCreateBest] = useState(1);
+    const [createRating, setCreateRating] = useState<DivisionRating>('velo2');
     const [editName, setEditName] = useState('');
     const [editClass, setEditClass] = useState<SeasonClass>('tour');
     const [editBest, setEditBest] = useState(1);
+    const [editRating, setEditRating] = useState<DivisionRating>('league');
     const [stageIds, setStageIds] = useState<string[]>([]);
     const [message, setMessage] = useState<string | null>(null);
     const [seasonName, setSeasonName] = useState(leagueSettings.name || '');
@@ -75,12 +111,14 @@ export default function EventsTab({
             setEditName('');
             setEditClass('tour');
             setEditBest(1);
+            setEditRating('league');
             setStageIds([]);
             return;
         }
         setEditName(selected.name || '');
         setEditClass(selected.seasonClass || 'tour');
         setEditBest(selected.bestRacesCount || 1);
+        setEditRating(selected.divisionRating || 'league');
         const ordered = [...(selected.stages || [])].sort(
             (a, b) => (a.stageIndex || 0) - (b.stageIndex || 0),
         );
@@ -128,6 +166,7 @@ export default function EventsTab({
                     name: createName.trim(),
                     seasonClass: createClass,
                     bestRacesCount: createBest,
+                    ...(createClass === 'special' ? { divisionRating: createRating } : {}),
                 }),
             });
             const data = await res.json().catch(() => ({}));
@@ -160,6 +199,7 @@ export default function EventsTab({
                     name: editName.trim(),
                     seasonClass: editClass,
                     bestRacesCount: editBest,
+                    ...(editClass === 'special' ? { divisionRating: editRating } : {}),
                 }),
             });
             const data = await res.json().catch(() => ({}));
@@ -364,7 +404,7 @@ export default function EventsTab({
                                 onChange={e => {
                                     const next = e.target.value as SeasonClass;
                                     setCreateClass(next);
-                                    setCreateBest(next === 'tour' ? 4 : 1);
+                                    setCreateBest(next === 'tour' ? 4 : next === 'special' ? 2 : 1);
                                 }}
                                 className="w-full p-2 border border-input rounded bg-background"
                             >
@@ -386,6 +426,9 @@ export default function EventsTab({
                                 One-day events usually use 1.
                             </p>
                         </div>
+                        {createClass === 'special' && (
+                            <DivisionRatingSelect value={createRating} onChange={setCreateRating} />
+                        )}
                         <button
                             type="submit"
                             disabled={status === 'saving'}
@@ -419,6 +462,9 @@ export default function EventsTab({
                                         </div>
                                         <div className="text-xs text-muted-foreground mt-1">
                                             {CLASS_LABELS[ev.seasonClass] || ev.seasonClass}
+                                            {ev.seasonClass === 'special' && (
+                                                <> · {DIVISION_RATING_OPTIONS[ev.divisionRating || 'league']}</>
+                                            )}
                                             {' · '}
                                             best {ev.bestRacesCount}
                                             {' · '}
@@ -517,6 +563,11 @@ export default function EventsTab({
                                         ))}
                                     </select>
                                 </div>
+                                {editClass === 'special' && (
+                                    <div className="md:col-span-2">
+                                        <DivisionRatingSelect value={editRating} onChange={setEditRating} />
+                                    </div>
+                                )}
                                 <div className="flex items-end">
                                     <button
                                         type="button"

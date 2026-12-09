@@ -323,6 +323,17 @@
       "resultsPhase": "provisional",
       "standings": {},
       "updatedAt": "2026-07-01T12:00:00+00:00"
+    },
+    {
+      "_id": "stage_race_example_special",
+      "schemaVersion": 1,
+      "name": "Example Special",
+      "seasonClass": "special",
+      "divisionRating": "velo2",
+      "bestRacesCount": 2,
+      "resultsPhase": "provisional",
+      "standings": {},
+      "updatedAt": "2026-12-01T12:00:00+00:00"
     }
   ],
   "policies": [
@@ -713,6 +724,12 @@
         "max30Rating": 2033.1,
         "max90Rating": 2033.1,
         "phenotype": "All-Rounder",
+        "velo2Rating": 812.4,
+        "velo2Category": "Ruby",
+        "velo2CategoryNumber": 2,
+        "velo2Max30Rating": 818.0,
+        "velo2Max30Category": "Ruby",
+        "velo2WomensCategory": null,
         "updatedAt": "2026-03-14T04:26:58+00:00"
       },
       "ligaCategory": {

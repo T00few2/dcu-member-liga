@@ -23,6 +23,7 @@ import { formatOmgangeDisplay } from '@/lib/raceLaps';
 import { segmentModeForDisplay } from '@/lib/racePointsSplit';
 import { mergeElevationProfileWithLapBanners, tileProfileSegments, lapLengthKmFromElevation } from '@/lib/routeProfileSegments';
 import { useInViewOnce } from '@/hooks/useInViewOnce';
+import { raceUsesVelo2 } from '@/lib/seasonUi';
 
 interface RaceCardProps {
     race: Race;
@@ -127,7 +128,7 @@ function getPublicSprints(race: Race): Sprint[] {
 export default function RaceCard({
     race,
     leagueSettings,
-    userCategory,
+    userCategory: leagueCategory,
     isPast = false,
     showPointsSplit = true,
     variant = 'full',
@@ -141,7 +142,10 @@ export default function RaceCard({
     const elevationEnabled = !deferElevation || elevationInView;
     const raceDate = fromTimestamp(race.date) || new Date(NaN);
     const isPublicVariant = variant === 'public';
-    const { user, isRegistered } = useAuth();
+    const { user, isRegistered, userVelo2Division } = useAuth();
+    // vELO2 special events place riders by vELO2, not by their league division.
+    const velo2Race = raceUsesVelo2(race);
+    const userCategory = velo2Race ? userVelo2Division : leagueCategory;
     const queryClient = useQueryClient();
     const mySignupsQuery = useMyRaceSignupsQuery();
     const profileQuery = useProfileQuery();
@@ -544,6 +548,14 @@ export default function RaceCard({
                                         </p>
                                     </>
                                 ) : (
+                                    <>
+                                    {velo2Race && (
+                                        <p className="text-sm text-center text-muted-foreground">
+                                            {userVelo2Division
+                                                ? <>Din division i dette løb (efter vELO2): <strong className="text-card-foreground">{userVelo2Division}</strong></>
+                                                : 'Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb.'}
+                                        </p>
+                                    )}
                                     <button
                                         onClick={handleZwiftSignup}
                                         disabled={signupState === 'loading'}
@@ -551,6 +563,7 @@ export default function RaceCard({
                                     >
                                         {signupState === 'loading' ? 'Tilmelder...' : persistedStatus === 'failed' ? 'Prøv igen' : 'Tilmeld'}
                                     </button>
+                                    </>
                                 )}
                                 {(signupMessage || persistedStatus === 'failed') && (
                                     <p className={`text-sm text-center ${signupState === 'error' || persistedStatus === 'failed' ? 'text-red-500' : 'text-green-600'}`}>

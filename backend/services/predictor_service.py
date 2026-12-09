@@ -137,12 +137,16 @@ def _cached(key: str, load) -> Any:
 
 
 def load_league_races(db: Any) -> list[tuple[dict, Any]]:
-    """`(race, start)` for every race document (start in UTC, None when unparseable)."""
+    """`(race, start)` for every season race (start in UTC, None when unparseable). Special events are left out."""
     from services.race_signups import parse_race_date  # imported lazily: it pulls in the app's db
+
+    from services.results.special_races import is_special_race
 
     out = []
     for snap in db.collection("races").stream():
         data = snap.to_dict() or {}
+        if is_special_race(data):
+            continue  # special events don't use league divisions
         data["id"] = str(snap.id)
         out.append((data, parse_race_date(data.get("date"))))
     return out
