@@ -52,6 +52,19 @@ export function specialEvents(stageRaces: StageRace[], races: Race[] = []): Stag
 }
 
 /** Races and events that count toward the season (special events left out). */
+/**
+ * Same rule as the backend's season_mode_enabled: season path when a counting
+ * (non-special) event exists or season rank points are configured.
+ */
+export function seasonModeEnabled(
+    stageRaces: StageRace[],
+    seasonRankPoints: unknown,
+): boolean {
+    if (seasonEvents(stageRaces).length > 0) return true;
+    return !!seasonRankPoints && typeof seasonRankPoints === 'object'
+        && Object.keys(seasonRankPoints as object).length > 0;
+}
+
 export function seasonRaces(races: Race[]): Race[] {
     return races.filter((race) => !isSpecialRace(race));
 }

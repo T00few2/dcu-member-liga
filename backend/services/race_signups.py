@@ -10,7 +10,13 @@ from typing import Any
 import pytz
 
 from extensions import db, get_zwift_service
-from services.results.special_races import race_uses_velo2, velo2_category, velo2_division
+from services.results.special_races import (
+    DIVISION_RATING_LEAGUE,
+    DIVISION_RATING_VELO2,
+    race_uses_velo2,
+    velo2_category,
+    velo2_division,
+)
 
 import logging
 
@@ -279,6 +285,11 @@ def _write_signup(race_id: str, zwift_id: str, payload: dict[str, Any]) -> None:
     _signups_col(race_id).document(str(zwift_id)).set(payload, merge=True)
 
 
+def signup_division_rating(race_data: dict[str, Any]) -> str:
+    """Which rating the signup's ligaCategory was taken from: "velo2" or "league"."""
+    return DIVISION_RATING_VELO2 if race_uses_velo2(race_data) else DIVISION_RATING_LEAGUE
+
+
 def _register_one(
     *,
     race_id: str,
@@ -306,6 +317,7 @@ def _register_one(
         "name": name,
         "club": club,
         "ligaCategory": user_category,
+        "divisionRating": signup_division_rating(race_data),
         "signedUpAt": (existing or {}).get("signedUpAt") or now,
     }
 
@@ -751,6 +763,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
                     "subgroupId": new_sg,
                     "eventId": meta["event_id"],
                     "ligaCategory": meta["category"],
+                    "divisionRating": signup_division_rating(race_data),
                     "zwiftRegisteredAt": now,
                     "zwiftId": zwift_id,
                     "raceId": str(race_id),

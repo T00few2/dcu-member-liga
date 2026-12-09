@@ -37,6 +37,7 @@ from services.results.special_races import (
     counting_events,
     counting_races_by_id,
     race_uses_velo2,
+    signup_division_stale,
     velo2_division,
 )
 from services.results.stage_race_ops import (
@@ -1091,6 +1092,11 @@ class ResultsProcessor:
                 continue
             status = str(data.get("status") or "")
             if status not in {"registered", "pending"}:
+                continue
+            # Only trust a division taken under the race's current rating. League and vELO2
+            # divisions share names ("3. Division"), so a signup from before the race joined
+            # or left a vELO2 event would land riders in the wrong group.
+            if signup_division_stale(data, velo2=getattr(self, "_division_velo2", False)):
                 continue
             zid = str(data.get("zwiftId") or getattr(doc, "id", "") or "").strip()
             category = str(data.get("ligaCategory") or "").strip()

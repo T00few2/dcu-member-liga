@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -46,6 +46,7 @@ import {
     raceUsesVelo2,
     seasonClassLabel,
     seasonEvents,
+    seasonModeEnabled,
     seasonRaces,
     specialEvents,
     tourEvents,
@@ -128,6 +129,8 @@ export default function ResultsPage() {
     const [activeTab, setActiveTab] = useState<ResultsTab>('standings');
     const [oneDayViewKey, setOneDayViewKey] = useState<string>('');
     const [tourEventId, setTourEventId] = useState<string>('');
+    // Event last picked on each event tab, so leaving a tab and coming back keeps it.
+    const eventByTabRef = useRef<Partial<Record<ResultsTab, string>>>({});
     const [tourViewKey, setTourViewKey] = useState<string>('');
     const [lastTourStageId, setLastTourStageId] = useState<string>('');
     const [selectedCategory, setSelectedCategory] = useState<string>('A');
@@ -216,7 +219,7 @@ export default function ResultsPage() {
         [stageRaces],
     );
 
-    const seasonMode = seasonEvents(stageRaces).length > 0;
+    const seasonMode = seasonModeEnabled(stageRaces, settingsQuery.data?.seasonRankPoints);
     const standings = womenOnly
         ? (womenQuery.data?.standings ?? {})
         : (liveStandingsDoc.data?.standings ?? {});
@@ -230,7 +233,8 @@ export default function ResultsPage() {
     );
 
     const oneDayRaceList = useMemo(
-        () => (seasonMode ? oneDayRaces(sortedRaces, stageRaces) : sortedRaces),
+        // Special races never count, so they are never listed as one-day races.
+        () => (seasonMode ? oneDayRaces(sortedRaces, stageRaces) : seasonRaces(sortedRaces)),
         [seasonMode, sortedRaces, stageRaces],
     );
 
@@ -329,15 +333,23 @@ export default function ResultsPage() {
 
     const setResultsTab = (tab: ResultsTab) => {
         const next = isEventTab(tab) && eventsForTab(tab).length === 0 ? 'standings' : tab;
-        if (isEventTab(next) && next !== activeTab) {
-            // Switching between tour and special: start on that tab's first event.
-            const first = eventsForTab(next)[0]?.id ?? '';
-            setTourEventId(first);
+        if (!isEventTab(next)) {
+            setActiveTab(next);
+            writeUrl({ tab: next });
+            return;
+        }
+        const nextEvents = eventsForTab(next);
+        const valid = (id: string | undefined) => !!id && nextEvents.some((e) => e.id === id);
+        // Same tab: keep the current event. Other event tab: restore the event last picked there.
+        const remembered = next === activeTab ? tourEventId : eventByTabRef.current[next];
+        const eventId = valid(remembered) ? remembered! : nextEvents[0]?.id ?? '';
+        if (eventId !== tourEventId) {
+            setTourEventId(eventId);
             setTourViewKey('');
             setLastTourStageId('');
         }
         setActiveTab(next);
-        writeUrl({ tab: next, eventId: isEventTab(next) ? eventsForTab(next)[0]?.id : undefined });
+        writeUrl({ tab: next, eventId });
     };
 
     // Sync tab / tour selection from URL
@@ -401,6 +413,10 @@ export default function ResultsPage() {
             setOneDayViewKey('');
         }
     }, [activeTab, oneDayRaceList, oneDayViewKey]);
+
+    useEffect(() => {
+        if (isEventTab(activeTab) && tourEventId) eventByTabRef.current[activeTab] = tourEventId;
+    }, [activeTab, tourEventId]);
 
     // Default tour/special event + view
     useEffect(() => {

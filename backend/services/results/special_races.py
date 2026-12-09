@@ -117,3 +117,13 @@ def velo2_division(user: dict[str, Any] | None) -> str | None:
 def velo2_division_names() -> list[str]:
     """All vELO2 division names, top to bottom."""
     return [division_name(i + 1) for i in range(len(VELO2_CATEGORY_ORDER))]
+
+
+def signup_division_stale(signup: dict[str, Any] | None, *, velo2: bool) -> bool:
+    """True when a signup's ligaCategory was taken under the other division rating.
+
+    Signups store divisionRating ("velo2" or "league"); older ones have none and were
+    taken under league divisions.
+    """
+    taken_velo2 = str((signup or {}).get("divisionRating") or "") == DIVISION_RATING_VELO2
+    return taken_velo2 != bool(velo2)

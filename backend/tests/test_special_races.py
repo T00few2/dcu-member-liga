@@ -283,3 +283,49 @@ def test_women_view_keeps_special_out_of_season_but_has_its_gc():
     special_gc = next(e for e in view["events"] if e["id"] == "nytaar")["standings"]
     assert [row["zwiftId"] for row in special_gc["4. Division"]] == ["w"]
     assert special_gc["4. Division"][0]["totalPoints"] == 200
+
+
+# ---------------------------------------------------------------------------
+# Signups taken under the other division rating are not trusted
+# ---------------------------------------------------------------------------
+
+def test_signup_division_stale_both_ways():
+    from services.results.special_races import signup_division_stale
+
+    legacy = {"ligaCategory": "3. Division"}  # no marker: taken under league divisions
+    velo2_signup = {"ligaCategory": "5. Division", "divisionRating": "velo2"}
+    league_signup = {"ligaCategory": "3. Division", "divisionRating": "league"}
+    assert signup_division_stale(legacy, velo2=True)
+    assert signup_division_stale(league_signup, velo2=True)
+    assert not signup_division_stale(velo2_signup, velo2=True)
+    assert signup_division_stale(velo2_signup, velo2=False)
+    assert not signup_division_stale(legacy, velo2=False)
+
+
+def test_velo2_results_ignore_league_era_signup():
+    from services.results_processor import ResultsProcessor
+
+    signups = {
+        "early": {"zwiftId": "early", "status": "registered", "ligaCategory": "3. Division"},
+        "late": {"zwiftId": "late", "status": "registered", "ligaCategory": "5. Division",
+                 "divisionRating": "velo2"},
+    }
+
+    class _Signups:
+        def stream(self):
+            return iter([_FakeDoc(k, v) for k, v in signups.items()])
+
+    db = MagicMock()
+    db.collection.return_value.document.return_value.collection.return_value = _Signups()
+    rp = ResultsProcessor(db, MagicMock(), MagicMock())
+    rp._division_velo2 = True
+    assert rp._load_signup_categories("r1") == {"late": "5. Division"}
+    rp._division_velo2 = False
+    assert rp._load_signup_categories("r1") == {"early": "3. Division"}
+
+
+def test_signup_doc_records_division_rating():
+    from services.race_signups import signup_division_rating
+
+    assert signup_division_rating({"special": {"eventId": "e", "divisionRating": "velo2"}}) == "velo2"
+    assert signup_division_rating({}) == "league"

@@ -207,7 +207,7 @@ export default function EventsTab({
                 setMessage(data.message || 'Failed to update event');
                 return;
             }
-            setMessage('Event updated');
+            setMessage(data.message && data.message !== 'Stage race updated' ? data.message : 'Event updated');
             await refresh();
         } catch {
             setMessage('Error updating event');
@@ -240,7 +240,7 @@ export default function EventsTab({
                 setMessage(data.message || 'Failed to update stages');
                 return;
             }
-            setMessage('Stages updated');
+            setMessage(data.message || 'Stages updated');
             await refresh();
         } catch {
             setMessage('Error updating stages');
