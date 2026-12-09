@@ -631,6 +631,9 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         stored_sg = str(data.get("subgroupId") or "").strip()
         public_id = str(data.get("zwiftUserId") or _zwift_user_id(user_data) or "").strip()
         category = signup_category(race_data, user_data) if user_data else str(data.get("ligaCategory") or "")
+        # Without the rider's profile the stored division is reused as is, so it keeps the
+        # rating it was taken under; only a freshly computed division gets the race's rating.
+        division_rating = signup_division_rating(race_data) if user_data else data.get("divisionRating")
 
         if status == SIGNUP_REGISTERED and not include_reroutes:
             skipped += 1
@@ -679,7 +682,8 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
 
         if status == SIGNUP_REGISTERED and stored_sg == str(subgroup_id):
             # Already in the right pen; still record the division it was taken under.
-            _refresh_signup_division(race_id, zwift_id, data, category, race_data)
+            if user_data:
+                _refresh_signup_division(race_id, zwift_id, data, category, race_data)
             skipped += 1
             continue
 
@@ -687,6 +691,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             "data": data,
             "event_id": str(event_id or ""),
             "category": category,
+            "division_rating": division_rating,
             "user_data": user_data,
         }
         if status == SIGNUP_REGISTERED and stored_sg and stored_sg != str(subgroup_id):
@@ -783,7 +788,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
                     "subgroupId": new_sg,
                     "eventId": meta["event_id"],
                     "ligaCategory": meta["category"],
-                    "divisionRating": signup_division_rating(race_data),
+                    "divisionRating": meta["division_rating"],
                     "zwiftRegisteredAt": now,
                     "zwiftId": zwift_id,
                     "raceId": str(race_id),
