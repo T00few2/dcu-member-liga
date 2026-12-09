@@ -329,3 +329,22 @@ def test_signup_doc_records_division_rating():
 
     assert signup_division_rating({"special": {"eventId": "e", "divisionRating": "velo2"}}) == "velo2"
     assert signup_division_rating({}) == "league"
+
+
+def test_refresh_signup_division_writes_only_when_changed(monkeypatch):
+    import services.race_signups as rs
+
+    writes = []
+    monkeypatch.setattr(rs, "_write_signup", lambda race_id, zid, payload: writes.append((zid, payload)))
+    velo2_race = {"special": {"eventId": "e", "divisionRating": "velo2"}}
+
+    # League-era signup already in the right pen: rating and division get updated.
+    rs._refresh_signup_division("r1", "z1", {"ligaCategory": "3. Division"}, "5. Division", velo2_race)
+    assert writes == [("z1", {"ligaCategory": "5. Division", "divisionRating": "velo2"})]
+
+    # Already current: no write.
+    writes.clear()
+    rs._refresh_signup_division(
+        "r1", "z1", {"ligaCategory": "5. Division", "divisionRating": "velo2"}, "5. Division", velo2_race,
+    )
+    assert writes == []

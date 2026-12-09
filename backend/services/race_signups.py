@@ -290,6 +290,23 @@ def signup_division_rating(race_data: dict[str, Any]) -> str:
     return DIVISION_RATING_VELO2 if race_uses_velo2(race_data) else DIVISION_RATING_LEAGUE
 
 
+def _refresh_signup_division(
+    race_id: str,
+    zwift_id: str,
+    stored: dict[str, Any] | None,
+    category: str,
+    race_data: dict[str, Any],
+) -> None:
+    """Write ligaCategory + divisionRating when a signup stays in its pen but they changed."""
+    rating = signup_division_rating(race_data)
+    stored = stored or {}
+    if not category:
+        return
+    if str(stored.get("ligaCategory") or "") == category and stored.get("divisionRating") == rating:
+        return
+    _write_signup(race_id, zwift_id, {"ligaCategory": category, "divisionRating": rating})
+
+
 def _register_one(
     *,
     race_id: str,
@@ -355,6 +372,7 @@ def _register_one(
         raise SignupError(subgroup_error or "No event/subgroup configuration found for rider category", 400)
 
     if current_status == SIGNUP_REGISTERED and stored_sg and stored_sg == str(subgroup_id):
+        _refresh_signup_division(race_id, zwift_id, existing, user_category, race_data)
         return {
             "status": SIGNUP_REGISTERED,
             "message": "Allerede tilmeldt.",
@@ -660,6 +678,8 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             continue
 
         if status == SIGNUP_REGISTERED and stored_sg == str(subgroup_id):
+            # Already in the right pen; still record the division it was taken under.
+            _refresh_signup_division(race_id, zwift_id, data, category, race_data)
             skipped += 1
             continue
 
@@ -945,6 +965,7 @@ def reroute_open_signups(
                 str(zwift_id),
                 {
                     "ligaCategory": category,
+                    "divisionRating": signup_division_rating(race_data),
                     "subgroupId": target_sg,
                     "eventId": str(event_id or data.get("eventId") or ""),
                     "status": SIGNUP_REGISTERED,
@@ -960,7 +981,10 @@ def reroute_open_signups(
             continue
 
         pen_changed = bool(target_sg and current_sg and target_sg != current_sg and status == SIGNUP_REGISTERED)
-        update: dict[str, Any] = {"ligaCategory": category}
+        update: dict[str, Any] = {
+            "ligaCategory": category,
+            "divisionRating": signup_division_rating(race_data),
+        }
         if target_sg:
             update["subgroupId"] = target_sg
         if event_id:
