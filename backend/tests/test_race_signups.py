@@ -429,6 +429,24 @@ def test_sync_without_event_refreshes_pending_divisions(fake_db: FakeDB, zwift: 
     zwift.batch_register_participants.assert_not_called()
 
 
+def test_sync_without_event_refreshes_registered_signup(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    # Event IDs were cleared after the rider was registered.
+    fake_db.add_race("r1", {"name": "Race", "date": _future_date(), "eventMode": "single"})
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-1"))
+    fake_db.add_signup(
+        "r1", "1", {"status": "registered", "zwiftId": "1", "ligaCategory": "Gold", "subgroupId": "sg-old"},
+    )
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["divisionsUpdated"] == 1
+    stored = fake_db.signups["r1"]["1"].to_dict()
+    assert stored["ligaCategory"] == "Diamond"
+    assert stored["status"] == "registered"
+    assert stored["subgroupId"] == "sg-old"
+    zwift.batch_unregister_participants.assert_not_called()
+
+
 def test_sync_without_event_moves_league_signup_to_velo2_division(
     fake_db: FakeDB, zwift: FakeZwiftService,
 ) -> None:
