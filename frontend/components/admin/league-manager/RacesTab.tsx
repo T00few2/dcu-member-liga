@@ -216,14 +216,20 @@ export default function RacesTab({
                 // yet, and a failed move would drop registered riders. The admin syncs when ready.
                 const savedId = formState.editingRaceId || data.id;
                 if (specialChange && savedId) {
+                    let changed = false;
                     try {
                         const note = await setRaceSpecialEvent(savedId, formState.date, token);
                         if (note) warnings.push(note);
+                        changed = true;
                     } catch (err) {
-                        warnings.push(`Special-event: ${err instanceof Error ? err.message : 'kunne ikke opdateres'}`);
+                        // May have detached from the old event without joining the new one.
+                        warnings.push(
+                            `Special-event kunne ikke opdateres (${err instanceof Error ? err.message : 'ukendt fejl'}). `
+                            + 'Tjek løbets event under Events, før du synkroniserer tilmeldinger.',
+                        );
                     }
                     await queryClient.invalidateQueries({ queryKey: ['stageRaces'] });
-                    if (formState.editingRaceId) {
+                    if (changed && formState.editingRaceId) {
                         warnings.push(
                             'Løbets special-event er ændret. Eksisterende tilmeldinger står stadig i de gamle Zwift-starter: '
                             + 'tjek at løbet har starterne til de nye divisioner, og tryk derefter "Sync signups to Zwift" '
