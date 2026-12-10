@@ -30,6 +30,7 @@ interface RaceSummary {
     signups: number;
     signupsByDivision: Record<string, number>;
     staleSignups: number;
+    staleRegistered: number;
     signupsWithoutVelo2: number;
 }
 
@@ -405,7 +406,14 @@ export default function SpecialsManager() {
                                     <div className="text-sm text-amber-700 dark:text-amber-300">
                                         {race.hasZwiftEvent
                                             ? `${race.staleSignups} står i en anden start end deres nuværende division — synkronisér.`
-                                            : `${race.staleSignups} har en gammel division på tilmeldingen — synkronisér for at opdatere den.`}
+                                            : [
+                                                race.staleSignups > race.staleRegistered
+                                                    ? `${race.staleSignups - race.staleRegistered} har en gammel division på tilmeldingen — synkronisér for at opdatere den.`
+                                                    : '',
+                                                race.staleRegistered > 0
+                                                    ? `${race.staleRegistered} er registreret på Zwift i en gammel start og flyttes først, når løbet har Zwift-event-ID'er.`
+                                                    : '',
+                                            ].filter(Boolean).join(' ')}
                                     </div>
                                 )}
                                 {!race.hasZwiftEvent && (

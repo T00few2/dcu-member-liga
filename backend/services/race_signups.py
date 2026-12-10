@@ -596,13 +596,15 @@ def _refresh_divisions_without_event(race_id: str, race_data: dict[str, Any]) ->
 
     A signup made before the race was attached to a special event (or before the
     divisions were regrouped) keeps the division it was taken under. Nothing can be
-    registered on Zwift yet, so only ligaCategory/divisionRating are rewritten. Registered
-    signups are included: a race whose event IDs were cleared can still hold them.
-    Returns how many signups changed, or None when the race has no open signups.
+    registered on Zwift yet, so only ligaCategory/divisionRating are rewritten.
+
+    Registered signups are left alone: their division records the Zwift pen they are in,
+    which results score them by. They can only move once the race has event IDs again.
+    Returns how many signups changed, or None when the race has no pending/failed signups.
     """
     docs = [
         d for d in _signups_col(race_id).stream()
-        if str((d.to_dict() or {}).get("status") or "") in {SIGNUP_PENDING, SIGNUP_FAILED, SIGNUP_REGISTERED}
+        if str((d.to_dict() or {}).get("status") or "") in {SIGNUP_PENDING, SIGNUP_FAILED}
     ]
     if not docs:
         return None

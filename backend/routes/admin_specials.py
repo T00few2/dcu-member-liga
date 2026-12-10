@@ -85,6 +85,7 @@ def _race_summary(
     """Signups per division, how many sit in the wrong pen, and pen/division mismatches."""
     by_division: Counter[str] = Counter()
     stale = 0
+    stale_registered = 0
     no_velo2 = 0
     total = 0
     for doc in db.collection("races").document(race["id"]).collection("signups").stream():
@@ -101,6 +102,8 @@ def _race_summary(
         by_division[current] += 1
         if str(data.get("ligaCategory") or "") != current or data.get("divisionRating") != "velo2":
             stale += 1
+            if str(data.get("status") or "") == SIGNUP_REGISTERED:
+                stale_registered += 1
     configured = race_configured_categories(race)
     names = division_names(ctx.event)
     return {
@@ -115,6 +118,8 @@ def _race_summary(
         "signups": total,
         "signupsByDivision": dict(by_division),
         "staleSignups": stale,
+        # Of those, already registered on Zwift: only a sync with event IDs can move them.
+        "staleRegistered": stale_registered,
         "signupsWithoutVelo2": no_velo2,
     }
 
