@@ -203,9 +203,15 @@ export default function RaceCard({
           )
         : ((userSingleConfig?.sprints && userSingleConfig.sprints.length > 0) ? userSingleConfig.sprints : (race.sprints || []));
 
-    // A rider whose category is in no group/config (e.g. no division yet) sees the same
-    // sprints as the public card rather than none.
-    const publicSprints = sprintsToShow.length > 0 ? sprintsToShow : getPublicSprints(race);
+    // A rider whose category is in no group/config (e.g. a league division on a vELO2 race)
+    // sees the same sprints as the public card rather than none. A rider who does match a
+    // group/config keeps its own (possibly empty) sprints.
+    const matchedNoConfig = race.eventMode === 'multi'
+        ? !userConfig && (race.eventConfiguration?.length ?? 0) > 0
+        : race.eventMode === 'grouped'
+        ? !userGroupConfig && (race.raceGroups?.length ?? 0) > 0
+        : !userSingleConfig && (race.singleModeCategories?.length ?? 0) > 0;
+    const publicSprints = sprintsToShow.length === 0 && matchedNoConfig ? getPublicSprints(race) : sprintsToShow;
     const resolvedSprintsToShow = publicSprints.length > 0
         ? publicSprints
         : fallbackSprintsFromSelectedKeys(race.selectedSegments);
