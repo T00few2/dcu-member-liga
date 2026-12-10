@@ -266,66 +266,66 @@ export default function SpecialsManager() {
                             </p>
                         </div>
 
-                        <div className="grid gap-6 lg:grid-cols-2">
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="text-left text-muted-foreground border-b border-border">
-                                        <th className="py-2">vELO2-kategori</th>
-                                        <th className="py-2 text-right">Ryttere</th>
-                                        <th className="py-2 pl-4">Slå sammen med ovenstående</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {order.map((cat, i) => (
-                                        <tr key={cat} className="border-b border-border/50">
-                                            <td className="py-2">{cat}</td>
-                                            <td className="py-2 text-right tabular-nums">{overview.riderCountsByCategory[cat] ?? 0}</td>
-                                            <td className="py-2 pl-4">
-                                                {i > 0 && (
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={!!merged[i]}
-                                                        disabled={busy || overview.event.locked}
-                                                        onChange={(e) => setMerged((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
-                                                        aria-label={`Slå ${cat} sammen med ${order[i - 1]}`}
-                                                    />
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="text-left text-muted-foreground border-b border-border">
-                                        <th className="py-2">Division</th>
-                                        <th className="py-2">vELO2</th>
-                                        <th className="py-2 text-right">Ryttere</th>
-                                        <th className="py-2 text-right">Tilmeldte</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {VELO2_DIVISION_NAMES.map((letter, i) => {
-                                        const div = proposed[i];
-                                        const riders = div
-                                            ? div.velo2Categories.reduce((s, c) => s + (overview.riderCountsByCategory[c] ?? 0), 0)
-                                            : 0;
-                                        const signedUp = div && !groupingChanged
-                                            ? overview.races.reduce((s, r) => s + (r.signupsByDivision[letter] ?? 0), 0)
-                                            : null;
+                        <table className="w-full max-w-3xl text-sm">
+                            <thead>
+                                <tr className="text-left text-muted-foreground border-b border-border">
+                                    <th className="py-2">vELO2-kategori</th>
+                                    <th className="py-2 text-right">Ryttere</th>
+                                    <th className="py-2 pl-6">Slå sammen med ovenstående</th>
+                                    <th className="py-2 pl-6">Division</th>
+                                    <th className="py-2 text-right">Tilmeldte</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {proposed.flatMap((div, d) => {
+                                    const letter = VELO2_DIVISION_NAMES[d];
+                                    const span = div.velo2Categories.length;
+                                    const riders = div.velo2Categories.reduce((s, c) => s + (overview.riderCountsByCategory[c] ?? 0), 0);
+                                    const signedUp = !groupingChanged
+                                        ? overview.races.reduce((s, r) => s + (r.signupsByDivision[letter] ?? 0), 0)
+                                        : null;
+                                    return div.velo2Categories.map((cat, k) => {
+                                        const i = order.indexOf(cat);
+                                        const lastInGroup = k === span - 1;
                                         return (
-                                            <tr key={letter} className={`border-b border-border/50 ${div ? '' : 'text-muted-foreground'}`}>
-                                                <td className="py-2 font-semibold">{letter}</td>
-                                                <td className="py-2">{div ? div.velo2Categories.join(' + ') : 'tom start'}</td>
-                                                <td className="py-2 text-right tabular-nums">{div ? riders : '–'}</td>
-                                                <td className="py-2 text-right tabular-nums">{signedUp ?? '–'}</td>
+                                            <tr key={cat} className={lastInGroup ? 'border-b border-border' : ''}>
+                                                <td className="py-2">{cat}</td>
+                                                <td className="py-2 text-right tabular-nums">{overview.riderCountsByCategory[cat] ?? 0}</td>
+                                                <td className="py-2 pl-6">
+                                                    {i > 0 && (
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={!!merged[i]}
+                                                            disabled={busy || overview.event.locked}
+                                                            onChange={(e) => setMerged((prev) => prev.map((v, j) => (j === i ? e.target.checked : v)))}
+                                                            aria-label={`Slå ${cat} sammen med ${order[i - 1]}`}
+                                                        />
+                                                    )}
+                                                </td>
+                                                {k === 0 && (
+                                                    <>
+                                                        <td rowSpan={span} className="py-2 pl-6 align-middle border-l border-border">
+                                                            <span className="font-semibold">{letter}</span>
+                                                            {span > 1 && (
+                                                                <span className="ml-2 text-muted-foreground tabular-nums">{riders} ryttere</span>
+                                                            )}
+                                                        </td>
+                                                        <td rowSpan={span} className="py-2 text-right align-middle tabular-nums">
+                                                            {signedUp ?? '–'}
+                                                        </td>
+                                                    </>
+                                                )}
                                             </tr>
                                         );
-                                    })}
-                                </tbody>
-                            </table>
-                        </div>
+                                    });
+                                })}
+                            </tbody>
+                        </table>
+                        {proposed.length < VELO2_DIVISION_NAMES.length && (
+                            <p className="text-sm text-muted-foreground">
+                                Tomme Zwift-starter: {VELO2_DIVISION_NAMES.slice(proposed.length).join(', ')}
+                            </p>
+                        )}
 
                         <label className="flex items-center gap-2 text-sm">
                             <input
