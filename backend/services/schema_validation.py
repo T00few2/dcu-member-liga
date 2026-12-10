@@ -68,7 +68,7 @@ def validate_stage_race_doc(payload: Mapping[str, Any], *, partial: bool = False
     if not partial:
         if not payload.get("name"):
             issues.append("missing stage race name")
-        if payload.get("seasonClass") not in {"tour", "monument", "wt_classic"}:
+        if payload.get("seasonClass") not in {"tour", "monument", "wt_classic", "special"}:
             issues.append("seasonClass missing or invalid")
     if "bestRacesCount" in payload and not isinstance(payload.get("bestRacesCount"), int):
         issues.append("bestRacesCount should be int")

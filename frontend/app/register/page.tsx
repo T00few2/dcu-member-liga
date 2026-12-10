@@ -11,6 +11,7 @@ import EmailVerificationStep from '@/components/register/EmailVerificationStep';
 import CategoryTab from '@/components/register/CategoryTab';
 import { latestClassificationRaceId } from '@/lib/classificationTiebreak';
 import { wornSeasonJerseyForRider } from '@/lib/seasonJerseys';
+import { seasonEvents, seasonModeEnabled, seasonRaces } from '@/lib/seasonUi';
 
 type RegisterTab = 'info' | 'kategori' | 'connections' | 'agreements';
 const REGISTER_TABS: RegisterTab[] = ['info', 'kategori', 'connections', 'agreements'];
@@ -65,10 +66,11 @@ function RegisterContent() {
         return wornSeasonJerseyForRider(
             zwiftId,
             standingsQuery.data,
+            // Special events never count toward the season classifications.
             latestClassificationRaceId(
-                racesQuery.data ?? [],
-                new Set(stageRaces.map((event) => event.id)),
-                stageRaces.length > 0,
+                seasonRaces(racesQuery.data ?? []),
+                new Set(seasonEvents(stageRaces).map((event) => event.id)),
+                seasonModeEnabled(stageRaces, leagueSettings?.seasonRankPoints),
             ),
             leagueSettings?.classificationJerseys,
         );
@@ -80,6 +82,7 @@ function RegisterContent() {
         stageRacesQuery.data,
         stageRacesQuery.isLoading,
         leagueSettings?.classificationJerseys,
+        leagueSettings?.seasonRankPoints,
     ]);
     const verificationCategoryNames = useMemo(
         () =>

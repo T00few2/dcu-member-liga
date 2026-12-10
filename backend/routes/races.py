@@ -10,6 +10,7 @@ from services.results.constants import (
     RESULTS_PHASE_PROVISIONAL,
 )
 from services.results.errors import FatalResultsError, ResultsProcessingError
+from services.results.special_races import is_special_race
 from services.category_engine import build_liga_category, effective_liga_category_name, effective_rating
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
 from services.schema_validation import log_schema_issues, validate_race_doc, with_schema_version
@@ -77,7 +78,11 @@ def _lock_categories_for_race(race_id):
         race_doc = db.collection('races').document(race_id).get()
         if not race_doc.exists:
             return
-        results = (race_doc.to_dict() or {}).get('results', {})
+        race_data = race_doc.to_dict() or {}
+        if is_special_race(race_data):
+            # Special (non-counting) events never lock a league division.
+            return
+        results = race_data.get('results', {})
 
         # Collect all zwiftIds that have a result and remember which category they
         # raced in for this event. A rider's first lock should reflect the category
@@ -737,6 +742,7 @@ def create_race():
         
     try:
         data = request.get_json(silent=True) or {}
+        data.pop('special', None)  # owned by the Events API (stage attach)
         data['preRegisterAllowed'] = bool(data.get('preRegisterAllowed'))
         data, hydrate_warnings = _hydrate_event_config_subgroup_ids(data)
         err = _validate_race_fields(data)
@@ -788,6 +794,7 @@ def update_race(race_id):
     
     try:
         data = request.get_json(silent=True) or {}
+        data.pop('special', None)  # owned by the Events API (stage attach)
         data['preRegisterAllowed'] = bool(data.get('preRegisterAllowed'))
         data, hydrate_warnings = _hydrate_event_config_subgroup_ids(data)
         err = _validate_race_fields(data)

@@ -75,9 +75,14 @@ def _local(dt: datetime | None) -> str | None:
 
 
 def _races(db: Any) -> list[tuple[str, dict, datetime | None]]:
+    """Season races. Special (non-counting) events don't use league divisions, so they are left out."""
+    from services.results.special_races import is_special_race
+
     out = []
     for snap in db.collection("races").stream():
         data = snap.to_dict() or {}
+        if is_special_race(data):
+            continue
         out.append((str(snap.id), data, _parse_date(data.get("date"))))
     return out
 

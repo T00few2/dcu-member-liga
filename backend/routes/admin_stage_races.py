@@ -17,6 +17,13 @@ from services.request_models import (
 )
 from services.results.constants import RESULTS_PHASE_PROVISIONAL
 from services.results_processor import ResultsProcessor
+from services.results.special_races import (
+    event_division_rating,
+    is_special_event,
+    race_uses_velo2,
+    signup_division_stale,
+    special_marker,
+)
 from services.results.stage_race_ops import (
     finalize_event,
     load_races_by_id,
@@ -33,6 +40,44 @@ stage_races_bp = Blueprint("stage_races", __name__)
 
 def _require_admin():
     require_admin(request)
+
+
+def _race_special_update(event: dict[str, Any]) -> dict[str, Any]:
+    """Race fields for a race attached to ``event``: set or clear ``special``."""
+    if is_special_event(event):
+        return {"special": special_marker(event)}
+    return {"special": firestore.DELETE_FIELD}
+
+
+def _stale_signup_count(race_ids: list[str], event: dict[str, Any]) -> int:
+    """Open signups on these races whose division was taken under the other rating.
+
+    Their Zwift pen still follows the old division until the admin re-syncs the race's signups.
+    """
+    velo2 = race_uses_velo2({"special": special_marker(event)} if is_special_event(event) else {})
+    count = 0
+    for rid in race_ids:
+        try:
+            docs = db.collection("races").document(rid).collection("signups").stream()
+        except Exception as exc:  # pragma: no cover - best effort hint only
+            logger.warning("Could not read signups for race %s: %s", rid, exc)
+            continue
+        for doc in docs:
+            data = doc.to_dict() or {}
+            if str(data.get("status") or "") not in {"registered", "pending"}:
+                continue
+            if signup_division_stale(data, velo2=velo2):
+                count += 1
+    return count
+
+
+def _stale_signup_message(base: str, count: int) -> str:
+    if not count:
+        return base
+    return (
+        f"{base}. {count} existing signup(s) were made under the other division rating: "
+        "run the signup sync (with reroutes) on these races to move their Zwift pens."
+    )
 
 
 def _event_payload(event_id: str, data: dict[str, Any], stages: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -109,6 +154,8 @@ def create_stage_race():
             "standings": {},
             "updatedAt": firestore.SERVER_TIMESTAMP,
         })
+        if body.seasonClass == "special":
+            payload["divisionRating"] = body.divisionRating
         _, ref = db.collection("stageRaces").add(payload)
         # Do not echo SERVER_TIMESTAMP sentinels in the JSON response.
         return jsonify({
@@ -118,6 +165,7 @@ def create_stage_race():
                 "id": ref.id,
                 "name": body.name,
                 "seasonClass": body.seasonClass,
+                **({"divisionRating": body.divisionRating} if body.seasonClass == "special" else {}),
                 "bestRacesCount": body.bestRacesCount,
                 "resultsPhase": RESULTS_PHASE_PROVISIONAL,
                 "standings": {},
@@ -156,8 +204,29 @@ def update_stage_race(event_id: str):
             update["seasonClass"] = body.seasonClass
         if body.bestRacesCount is not None:
             update["bestRacesCount"] = body.bestRacesCount
+        if body.divisionRating is not None:
+            update["divisionRating"] = body.divisionRating
 
+        before = {**(doc.to_dict() or {}), "id": event_id}
+        after = {**before, **update}
         ref.set(with_schema_version(update), merge=True)
+
+        # Keep the denormalized race.special marker in step with the event.
+        stale_signups = 0
+        if (
+            is_special_event(before) != is_special_event(after)
+            or event_division_rating(before) != event_division_rating(after)
+        ):
+            restamped: list[str] = []
+            for stage in stages_for_event(load_races_by_id(db), event_id):
+                rid = str(stage.get("id") or "")
+                if rid:
+                    db.collection("races").document(rid).set(
+                        _race_special_update(after), merge=True,
+                    )
+                    restamped.append(rid)
+            stale_signups = _stale_signup_count(restamped, after)
+            ResultsProcessor(db, None, None).recalculate_season_standings()
 
         if body.bestRacesCount is not None:
             settings = (db.collection("league").document("settings").get().to_dict() or {})
@@ -169,7 +238,7 @@ def update_stage_race(event_id: str):
         races_by_id = load_races_by_id(db)
         fresh = ref.get().to_dict() or {}
         return jsonify({
-            "message": "Stage race updated",
+            "message": _stale_signup_message("Stage race updated", stale_signups),
             "stageRace": _event_payload(event_id, fresh, stages_for_event(races_by_id, event_id)),
         }), 200
     except Exception as e:
@@ -197,7 +266,11 @@ def delete_stage_race(event_id: str):
             rid = str(stage.get("id") or "")
             if rid:
                 db.collection("races").document(rid).set(
-                    {"stageRaceId": firestore.DELETE_FIELD, "stageIndex": firestore.DELETE_FIELD},
+                    {
+                        "stageRaceId": firestore.DELETE_FIELD,
+                        "stageIndex": firestore.DELETE_FIELD,
+                        "special": firestore.DELETE_FIELD,
+                    },
                     merge=True,
                 )
 
@@ -259,10 +332,15 @@ def set_stage_race_stages(event_id: str):
             rid = str(stage.get("id") or "")
             if rid and rid not in desired_ids:
                 db.collection("races").document(rid).set(
-                    {"stageRaceId": firestore.DELETE_FIELD, "stageIndex": firestore.DELETE_FIELD},
+                    {
+                        "stageRaceId": firestore.DELETE_FIELD,
+                        "stageIndex": firestore.DELETE_FIELD,
+                        "special": firestore.DELETE_FIELD,
+                    },
                     merge=True,
                 )
 
+        attach_event = {**(event_doc.to_dict() or {}), "id": event_id}
         for race_id, idx in desired:
             race_ref = db.collection("races").document(race_id)
             race_doc = race_ref.get()
@@ -274,7 +352,12 @@ def set_stage_race_stages(event_id: str):
                     "message": f"Race {race_id} is already attached to another event",
                 }), 409
             race_ref.set(
-                {"stageRaceId": event_id, "stageIndex": idx, "updatedAt": firestore.SERVER_TIMESTAMP},
+                {
+                    "stageRaceId": event_id,
+                    "stageIndex": idx,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                    **_race_special_update(attach_event),
+                },
                 merge=True,
             )
 
@@ -285,8 +368,9 @@ def set_stage_race_stages(event_id: str):
         ResultsProcessor(db, None, None).recalculate_season_standings()
 
         fresh = ref.get().to_dict() or {}
+        stale_signups = _stale_signup_count([rid for rid, _ in desired], attach_event)
         return jsonify({
-            "message": "Stages updated",
+            "message": _stale_signup_message("Stages updated", stale_signups),
             "stageRace": _event_payload(event_id, fresh, stages_for_event(races_by_id, event_id)),
         }), 200
     except Exception as e:

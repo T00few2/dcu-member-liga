@@ -6,6 +6,7 @@ export const SEASON_CLASS_LABELS: Record<SeasonClass, string> = {
     tour: 'Tour',
     monument: 'Monument',
     wt_classic: 'Klassiker',
+    special: 'Special',
 };
 
 export type SeasonStandingColumn = {
@@ -29,11 +30,55 @@ export function isTourSeasonClass(seasonClass?: string | null): boolean {
     return seasonClass === 'tour';
 }
 
-/** One-day event races + orphans (no stageRaceId or unknown parent). */
+export function isSpecialSeasonClass(seasonClass?: string | null): boolean {
+    return seasonClass === 'special';
+}
+
+/** Race attached to a special (non-counting) event. */
+export function isSpecialRace(race: Pick<Race, 'special'> | null | undefined): boolean {
+    return Boolean(race?.special?.eventId);
+}
+
+/** Race uses vELO2 divisions (special event with divisionRating velo2). */
+export function raceUsesVelo2(race: Pick<Race, 'special'> | null | undefined): boolean {
+    return isSpecialRace(race) && race?.special?.divisionRating === 'velo2';
+}
+
+/** Special events, ordered by their first race. */
+export function specialEvents(stageRaces: StageRace[], races: Race[] = []): StageRace[] {
+    return stageRaces
+        .filter((e) => isSpecialSeasonClass(e.seasonClass))
+        .sort((a, b) => eventSortDate(a, races) - eventSortDate(b, races) || a.name.localeCompare(b.name));
+}
+
+/** Races and events that count toward the season (special events left out). */
+/**
+ * Same rule as the backend's season_mode_enabled: season path when a counting
+ * (non-special) event exists or season rank points are configured.
+ */
+export function seasonModeEnabled(
+    stageRaces: StageRace[],
+    seasonRankPoints: unknown,
+): boolean {
+    if (seasonEvents(stageRaces).length > 0) return true;
+    return !!seasonRankPoints && typeof seasonRankPoints === 'object'
+        && Object.keys(seasonRankPoints as object).length > 0;
+}
+
+export function seasonRaces(races: Race[]): Race[] {
+    return races.filter((race) => !isSpecialRace(race));
+}
+
+export function seasonEvents(stageRaces: StageRace[]): StageRace[] {
+    return stageRaces.filter((e) => !isSpecialSeasonClass(e.seasonClass));
+}
+
+/** One-day event races + orphans (no stageRaceId or unknown parent). Special events are left out. */
 export function oneDayRaces(races: Race[], stageRaces: StageRace[]): Race[] {
     const eventsById = new Map(stageRaces.map((e) => [e.id, e]));
     return [...races]
         .filter((race) => {
+            if (isSpecialRace(race)) return false;
             if (!race.stageRaceId) return true;
             const event = eventsById.get(race.stageRaceId);
             if (!event) return true;
@@ -111,6 +156,7 @@ export function columnMatchesResult(column: SeasonStandingColumn, result: Standi
 }
 
 export function gcColumnLabel(event: StageRace): string {
+    if (event.seasonClass === 'special') return `${event.name} (Samlet)`;
     if (event.seasonClass === 'monument') return `${event.name} (Monument)`;
     if (event.seasonClass === 'wt_classic') return `${event.name} (Klassiker)`;
     return `${event.name} (GC)`;
@@ -131,9 +177,11 @@ export function stageColumnLabel(race: Race, event?: StageRace | null): string {
 
 /** Build season matrix columns: per event (tour stages then GC), then orphan races. */
 export function buildSeasonStandingColumns(
-    races: Race[],
-    stageRaces: StageRace[],
+    allRaces: Race[],
+    allStageRaces: StageRace[],
 ): SeasonStandingColumn[] {
+    const races = seasonRaces(allRaces);
+    const stageRaces = seasonEvents(allStageRaces);
     const eventsById = new Map(stageRaces.map((e) => [e.id, e]));
     const eventsOrdered = [...stageRaces].sort(
         (a, b) => eventSortDate(a, races) - eventSortDate(b, races) || a.name.localeCompare(b.name),
@@ -183,9 +231,11 @@ export function buildSeasonStandingColumns(
 
 /** One column per race. Sprint and KOM points are per stage, not event GC. */
 export function buildClassificationColumns(
-    races: Race[],
-    stageRaces: StageRace[],
+    allRaces: Race[],
+    allStageRaces: StageRace[],
 ): SeasonStandingColumn[] {
+    const races = seasonRaces(allRaces);
+    const stageRaces = seasonEvents(allStageRaces);
     const eventsById = new Map(stageRaces.map((e) => [e.id, e]));
     const eventsOrdered = [...stageRaces].sort(
         (a, b) => eventSortDate(a, races) - eventSortDate(b, races) || a.name.localeCompare(b.name),
@@ -218,7 +268,7 @@ export function buildClassificationColumns(
 }
 
 export function buildLegacyStandingColumns(races: Race[]): SeasonStandingColumn[] {
-    return [...races].sort(raceDateAsc).map((race) => ({
+    return seasonRaces(races).sort(raceDateAsc).map((race) => ({
         key: `legacy:${race.id}`,
         label: race.name,
         raceId: race.id,

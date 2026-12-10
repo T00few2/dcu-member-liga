@@ -986,7 +986,13 @@
         "name": { "type": "string" },
         "seasonClass": {
           "type": "string",
-          "enum": ["tour", "monument", "wt_classic"]
+          "enum": ["tour", "monument", "wt_classic", "special"],
+          "description": "special = does not count toward the season (own GC only)"
+        },
+        "divisionRating": {
+          "type": "string",
+          "enum": ["league", "velo2"],
+          "description": "Special events only: league divisions, or vELO2 category named 1. Division … 10. Division"
         },
         "bestRacesCount": {
           "type": "integer",
@@ -1218,6 +1224,15 @@
           "type": "integer",
           "description": "1-based order within the parent event"
         },
+        "special": {
+          "type": "object",
+          "description": "Set by the Events API when the parent event is special (non-counting). Never sent by the race form.",
+          "additionalProperties": false,
+          "properties": {
+            "eventId": { "type": "string" },
+            "divisionRating": { "type": "string", "enum": ["league", "velo2"] }
+          }
+        },
         "resultsPhase": {
           "type": "string",
           "enum": ["provisional", "finalized"]
@@ -1381,6 +1396,11 @@
         "ligaCategory": {
           "type": "string",
           "description": "Snapshot of effective liga category at last write/sync"
+        },
+        "divisionRating": {
+          "type": "string",
+          "enum": ["league", "velo2"],
+          "description": "Rating ligaCategory was taken from (vELO2 special races use vELO2 divisions). Missing on older signups = league. Results ignore a signup taken under the race's other rating."
         },
         "status": {
           "type": "string",
@@ -2304,6 +2324,30 @@
             },
             "phenotype": {
               "type": "string"
+            },
+            "velo2Rating": {
+              "type": ["number", "null"],
+              "description": "ZwiftRacing velo.race (vELO2, ~0-1000 scale)"
+            },
+            "velo2Category": {
+              "type": ["string", "null"],
+              "description": "ZwiftRacing velo.category.name (Diamond … Copper)"
+            },
+            "velo2CategoryNumber": {
+              "type": ["integer", "null"],
+              "description": "ZwiftRacing velo.category.number (1 = Diamond … 10 = Copper)"
+            },
+            "velo2Max30Rating": {
+              "type": ["number", "null"],
+              "description": "ZwiftRacing velo.max30.rating"
+            },
+            "velo2Max30Category": {
+              "type": ["string", "null"],
+              "description": "ZwiftRacing velo.max30.open.name"
+            },
+            "velo2WomensCategory": {
+              "type": ["string", "null"],
+              "description": "ZwiftRacing velo.max30.womens.name (female riders)"
             },
             "updatedAt": {
               "$ref": "#/$defs/timestampString"

@@ -60,6 +60,41 @@ def zwift_racing_fields_from_payload(zr_json: Dict[str, Any] | None) -> Dict[str
         "max30Rating": floor_max30_with_current(current, max30),
         "max90Rating": max90,
         "phenotype": (data.get("phenotype") or {}).get("value", "N/A"),
+        **velo2_fields_from_payload(data),
+    }
+
+
+def _name_of(value: Any) -> str | None:
+    if isinstance(value, dict):
+        name = value.get("name")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return None
+
+
+def velo2_fields_from_payload(data: Dict[str, Any] | None) -> Dict[str, Any]:
+    """Parse ZR's ``velo`` object (vELO2). Every field is None when absent.
+
+    Shape (verified against the live API):
+      velo.race                -> rating (0-1000 scale)
+      velo.category            -> {number, name}
+      velo.max30.rating        -> highest rating last 30 days
+      velo.max30.open          -> {number, name}
+      velo.max30.womens        -> {number, name} (female riders only)
+    """
+    velo = (data or {}).get("velo")
+    if not isinstance(velo, dict):
+        velo = {}
+    category = velo.get("category") if isinstance(velo.get("category"), dict) else {}
+    max30 = velo.get("max30") if isinstance(velo.get("max30"), dict) else {}
+    number = category.get("number")
+    return {
+        "velo2Rating": _zr_numeric(velo.get("race")),
+        "velo2Category": _name_of(category),
+        "velo2CategoryNumber": int(number) if isinstance(number, (int, float)) else None,
+        "velo2Max30Rating": _zr_numeric(max30.get("rating")),
+        "velo2Max30Category": _name_of(max30.get("open")),
+        "velo2WomensCategory": _name_of(max30.get("womens")),
     }
 
 

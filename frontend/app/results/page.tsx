@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -43,17 +43,29 @@ import {
     oneDayRaces,
     processStandingsForDisplay,
     raceOptionLabel,
+    raceUsesVelo2,
     seasonClassLabel,
+    seasonEvents,
+    seasonModeEnabled,
+    seasonRaces,
+    specialEvents,
     tourEvents,
     tourStageRaces,
 } from '@/lib/seasonUi';
 
 const DEFAULT_CATEGORY_RANK = [
+    // Special events with vELO2 divisions use "1. Division" … "10. Division".
+    ...Array.from({ length: 10 }, (_, i) => `${i + 1}. Division`),
     'Diamond', 'Ruby', 'Emerald', 'Sapphire', 'Amethyst', 'Platinum', 'Gold', 'Silver', 'Bronze', 'Copper',
     'A', 'B', 'C', 'D', 'E',
 ];
 
-type ResultsTab = 'standings' | 'results' | 'tour';
+type ResultsTab = 'standings' | 'results' | 'tour' | 'special';
+
+/** Tabs that show one event at a time (event picker + GC/races sub-tabs). */
+function isEventTab(tab: ResultsTab): tab is 'tour' | 'special' {
+    return tab === 'tour' || tab === 'special';
+}
 type StandingsClass = 'individual' | 'sprint' | 'kom' | 'clubs';
 
 function parseStandingsClass(value: string | null): StandingsClass {
@@ -92,9 +104,10 @@ function resultsViewKey(view: ResultsView): string {
     return view.mode === 'eventGc' ? `gc:${view.eventId}` : `race:${view.raceId}`;
 }
 
-function parseTab(value: string | null, hasTour: boolean): ResultsTab {
+function parseTab(value: string | null, hasTour: boolean, hasSpecial: boolean): ResultsTab {
     if (value === 'results') return 'results';
     if (value === 'tour' && hasTour) return 'tour';
+    if (value === 'special' && hasSpecial) return 'special';
     return 'standings';
 }
 
@@ -116,6 +129,8 @@ export default function ResultsPage() {
     const [activeTab, setActiveTab] = useState<ResultsTab>('standings');
     const [oneDayViewKey, setOneDayViewKey] = useState<string>('');
     const [tourEventId, setTourEventId] = useState<string>('');
+    // Event last picked on each event tab, so leaving a tab and coming back keeps it.
+    const eventByTabRef = useRef<Partial<Record<ResultsTab, string>>>({});
     const [tourViewKey, setTourViewKey] = useState<string>('');
     const [lastTourStageId, setLastTourStageId] = useState<string>('');
     const [selectedCategory, setSelectedCategory] = useState<string>('A');
@@ -156,8 +171,19 @@ export default function ResultsPage() {
     }, [stageRacesQuery.data, womenOnly, womenQuery.data, womenEventStandings]);
     const tours = useMemo(() => tourEvents(stageRaces), [stageRaces]);
     const hasTour = tours.length > 0;
+    const specials = useMemo(
+        () => specialEvents(stageRaces, (racesQuery.data ?? []) as Race[]),
+        [stageRaces, racesQuery.data],
+    );
+    const hasSpecial = specials.length > 0;
+    /** Events shown by the current event tab (tours or special events). */
+    const groupEvents = activeTab === 'special' ? specials : tours;
+    const eventsForTab = useCallback(
+        (tab: ResultsTab) => (tab === 'special' ? specials : tours),
+        [specials, tours],
+    );
 
-    const resultsViewKeyState = activeTab === 'tour' ? tourViewKey : oneDayViewKey;
+    const resultsViewKeyState = isEventTab(activeTab) ? tourViewKey : oneDayViewKey;
     const resultsView = useMemo(
         () => parseResultsView(resultsViewKeyState),
         [resultsViewKeyState],
@@ -193,7 +219,7 @@ export default function ResultsPage() {
         [stageRaces],
     );
 
-    const seasonMode = stageRaces.length > 0;
+    const seasonMode = seasonModeEnabled(stageRaces, settingsQuery.data?.seasonRankPoints);
     const standings = womenOnly
         ? (womenQuery.data?.standings ?? {})
         : (liveStandingsDoc.data?.standings ?? {});
@@ -207,13 +233,15 @@ export default function ResultsPage() {
     );
 
     const oneDayRaceList = useMemo(
-        () => (seasonMode ? oneDayRaces(sortedRaces, stageRaces) : sortedRaces),
+        // Special races never count, so they are never listed as one-day races.
+        () => (seasonMode ? oneDayRaces(sortedRaces, stageRaces) : seasonRaces(sortedRaces)),
         [seasonMode, sortedRaces, stageRaces],
     );
 
     const selectedTourEvent = tourEventId
-        ? tours.find((t) => t.id === tourEventId) ?? tours[0]
-        : tours[0];
+        ? groupEvents.find((t) => t.id === tourEventId) ?? groupEvents[0]
+        : groupEvents[0];
+    const isSpecialTab = activeTab === 'special';
 
     const selectedTourStages = useMemo(
         () => (selectedTourEvent ? tourStageRaces(sortedRaces, selectedTourEvent.id) : []),
@@ -275,9 +303,11 @@ export default function ResultsPage() {
         );
         const tab = opts.tab ?? activeTab;
         params.set('tab', tab);
+        const tabEvents = eventsForTab(tab);
 
-        if (tab === 'tour' && hasTour) {
-            const eventId = opts.eventId ?? tourEventId ?? tours[0]?.id;
+        if (isEventTab(tab) && tabEvents.length > 0) {
+            const eventId = opts.eventId
+                ?? (tabEvents.some((t) => t.id === tourEventId) ? tourEventId : tabEvents[0]?.id);
             if (eventId) params.set('event', eventId);
             const view = opts.view;
             if (view?.mode === 'eventGc') {
@@ -299,12 +329,27 @@ export default function ResultsPage() {
 
         const query = params.toString();
         router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
-    }, [activeTab, hasTour, standingsClass, tourEventId, tours, router, pathname]);
+    }, [activeTab, eventsForTab, standingsClass, tourEventId, router, pathname]);
 
     const setResultsTab = (tab: ResultsTab) => {
-        const next = tab === 'tour' && !hasTour ? 'standings' : tab;
+        const next = isEventTab(tab) && eventsForTab(tab).length === 0 ? 'standings' : tab;
+        if (!isEventTab(next)) {
+            setActiveTab(next);
+            writeUrl({ tab: next });
+            return;
+        }
+        const nextEvents = eventsForTab(next);
+        const valid = (id: string | undefined) => !!id && nextEvents.some((e) => e.id === id);
+        // Same tab: keep the current event. Other event tab: restore the event last picked there.
+        const remembered = next === activeTab ? tourEventId : eventByTabRef.current[next];
+        const eventId = valid(remembered) ? remembered! : nextEvents[0]?.id ?? '';
+        if (eventId !== tourEventId) {
+            setTourEventId(eventId);
+            setTourViewKey('');
+            setLastTourStageId('');
+        }
         setActiveTab(next);
-        writeUrl({ tab: next });
+        writeUrl({ tab: next, eventId });
     };
 
     // Sync tab / tour selection from URL
@@ -312,18 +357,19 @@ export default function ResultsPage() {
         if (typeof window === 'undefined') return;
         const syncFromUrl = () => {
             const params = new URLSearchParams(window.location.search);
-            const tab = parseTab(params.get('tab'), hasTour);
+            const tab = parseTab(params.get('tab'), hasTour, hasSpecial);
             setActiveTab(tab);
 
             if (tab === 'standings') {
                 setStandingsClass(parseStandingsClass(params.get('view')));
             }
 
-            if (tab === 'tour' && hasTour) {
+            const tabEvents = eventsForTab(tab);
+            if (isEventTab(tab) && tabEvents.length > 0) {
                 const eventParam = params.get('event');
-                const matched = eventParam && tours.some((t) => t.id === eventParam)
+                const matched = eventParam && tabEvents.some((t) => t.id === eventParam)
                     ? eventParam
-                    : tours[0]?.id;
+                    : tabEvents[0]?.id;
                 if (matched) setTourEventId(matched);
 
                 const viewParam = params.get('view');
@@ -340,7 +386,7 @@ export default function ResultsPage() {
         syncFromUrl();
         window.addEventListener('popstate', syncFromUrl);
         return () => window.removeEventListener('popstate', syncFromUrl);
-    }, [hasTour, tours]);
+    }, [hasTour, hasSpecial, eventsForTab]);
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -368,19 +414,24 @@ export default function ResultsPage() {
         }
     }, [activeTab, oneDayRaceList, oneDayViewKey]);
 
-    // Default tour event + view
     useEffect(() => {
-        if (!hasTour) {
-            if (activeTab === 'tour') setActiveTab('standings');
+        if (isEventTab(activeTab) && tourEventId) eventByTabRef.current[activeTab] = tourEventId;
+    }, [activeTab, tourEventId]);
+
+    // Default tour/special event + view
+    useEffect(() => {
+        if (!isEventTab(activeTab)) return;
+        if (groupEvents.length === 0) {
+            setActiveTab('standings');
             return;
         }
-        if (!tourEventId || !tours.some((t) => t.id === tourEventId)) {
-            setTourEventId(tours[0].id);
+        if (!tourEventId || !groupEvents.some((t) => t.id === tourEventId)) {
+            setTourEventId(groupEvents[0].id);
         }
-    }, [hasTour, tours, tourEventId, activeTab]);
+    }, [groupEvents, tourEventId, activeTab]);
 
     useEffect(() => {
-        if (activeTab !== 'tour' || !selectedTourEvent) return;
+        if (!isEventTab(activeTab) || !selectedTourEvent) return;
         const stages = selectedTourStages;
         const parsed = parseResultsView(tourViewKey);
         const validRace = parsed?.mode === 'race'
@@ -396,7 +447,7 @@ export default function ResultsPage() {
         // Default to Tour GC; fall back to first stage if GC event missing somehow
         const nextView: ResultsView = { mode: 'eventGc', eventId: selectedTourEvent.id };
         setTourViewKey(resultsViewKey(nextView));
-        writeUrl({ tab: 'tour', eventId: selectedTourEvent.id, view: nextView });
+        writeUrl({ tab: activeTab, eventId: selectedTourEvent.id, view: nextView });
     }, [activeTab, selectedTourEvent, selectedTourStages, tourViewKey, writeUrl]);
     const selectedRace = races.find(r => r.id === selectedRaceId);
     const selectedEvent = selectedRace?.stageRaceId
@@ -449,16 +500,21 @@ export default function ResultsPage() {
         : selectedCategory;
 
     const raceResults: ResultEntry[] = selectedRace?.results?.[displayRaceCategory] || [];
+    const selectedRaceIsSpecial = Boolean(selectedRace?.special?.eventId);
     const leaguePointsByZwiftId = useMemo(() => {
         const map = new Map<string, number>();
         const raceKey = selectedRaceId;
         if (!raceKey) return map;
-        (standings[displayRaceCategory] || []).forEach(entry => {
+        // Special events don't feed the season: show the event's own GC points per race.
+        const source = selectedRaceIsSpecial
+            ? ((selectedEvent?.standings ?? {}) as Record<string, StandingEntry[]>)
+            : standings;
+        (source[displayRaceCategory] || []).forEach(entry => {
             const match = entry.results?.find(r => r.raceId === raceKey && r.source !== 'gc');
             if (match) map.set(entry.zwiftId, match.points);
         });
         return map;
-    }, [standings, displayRaceCategory, selectedRaceId]);
+    }, [standings, displayRaceCategory, selectedRaceId, selectedRaceIsSpecial, selectedEvent]);
 
     const displayLaps = useMemo(() => {
         if (!selectedRace) return undefined;
@@ -514,10 +570,13 @@ export default function ResultsPage() {
         [sortedRaces, stageRaces],
     );
 
-    const stageRaceIds = useMemo(() => new Set(stageRaces.map((event) => event.id)), [stageRaces]);
+    const stageRaceIds = useMemo(
+        () => new Set(seasonEvents(stageRaces).map((event) => event.id)),
+        [stageRaces],
+    );
 
     const lastClassificationRaceId = useMemo(
-        () => latestClassificationRaceId(sortedRaces, stageRaceIds, seasonMode),
+        () => latestClassificationRaceId(seasonRaces(sortedRaces), stageRaceIds, seasonMode),
         [sortedRaces, stageRaceIds, seasonMode],
     );
 
@@ -657,7 +716,7 @@ export default function ResultsPage() {
         setLastTourStageId('');
         const nextView: ResultsView = { mode: 'eventGc', eventId };
         setTourViewKey(resultsViewKey(nextView));
-        writeUrl({ tab: 'tour', eventId, view: nextView });
+        writeUrl({ tab: activeTab, eventId, view: nextView });
     };
 
     const onTourViewChange = (key: string) => {
@@ -665,7 +724,7 @@ export default function ResultsPage() {
         const view = parseResultsView(key);
         if (view?.mode === 'race') setLastTourStageId(view.raceId);
         writeUrl({
-            tab: 'tour',
+            tab: activeTab,
             eventId: selectedTourEvent?.id,
             view,
         });
@@ -693,18 +752,25 @@ export default function ResultsPage() {
     };
 
     const tourTabLabel = (
-        tourEventId
+        tourEventId && activeTab === 'tour'
             ? tours.find((t) => t.id === tourEventId)?.name
             : undefined
     ) || tours[0]?.name || 'Tour';
+    const specialTabLabel = (
+        tourEventId && activeTab === 'special'
+            ? specials.find((t) => t.id === tourEventId)?.name
+            : undefined
+    ) || (specials.length === 1 ? specials[0].name : 'Special');
+    const eventTabLabel = isSpecialTab ? specialTabLabel : tourTabLabel;
+    const specialUsesVelo2 = isSpecialTab && selectedTourEvent?.divisionRating === 'velo2';
 
     const raceResultsPanel = (
         <RaceResultsTable
-            races={activeTab === 'tour' ? selectedTourStages : oneDayRaceList}
+            races={isEventTab(activeTab) ? selectedTourStages : oneDayRaceList}
             selectedRaceId={selectedRaceId}
             setSelectedRaceId={(id) => {
                 const key = resultsViewKey({ mode: 'race', raceId: id });
-                if (activeTab === 'tour') onTourViewChange(key);
+                if (isEventTab(activeTab)) onTourViewChange(key);
                 else onOneDayViewChange(key);
             }}
             selectedRace={selectedRace}
@@ -723,11 +789,11 @@ export default function ResultsPage() {
             weightVerifications={weightVerifications}
             user={user}
             hideRaceSelector
-            pointsColumnLabel={seasonMode ? 'Sæsonpoint' : 'Ligapoint'}
+            pointsColumnLabel={selectedRaceIsSpecial ? 'Point (samlet)' : seasonMode ? 'Sæsonpoint' : 'Ligapoint'}
             getRaceOptionLabel={getRaceLabel}
             rideStats={rideStatsQuery.data?.categories?.[displayRaceCategory] ?? null}
             eventContextLabel={selectedEvent
-                ? `${selectedEvent.name}${selectedRace?.stageIndex != null && selectedEvent.seasonClass === 'tour' ? ` · Etape ${selectedRace.stageIndex}` : ''}`
+                ? `${selectedEvent.name}${selectedRace?.stageIndex != null && selectedEvent.seasonClass === 'tour' ? ` · Etape ${selectedRace.stageIndex}` : ''}${raceUsesVelo2(selectedRace) ? ' · divisioner efter vELO2' : ''}`
                 : undefined}
         />
     );
@@ -776,6 +842,14 @@ export default function ResultsPage() {
                         className={`shrink-0 pb-2 px-4 font-medium transition ${activeTab === 'tour' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         {tourTabLabel}
+                    </button>
+                )}
+                {hasSpecial && (
+                    <button
+                        onClick={() => setResultsTab('special')}
+                        className={`shrink-0 pb-2 px-4 font-medium transition ${activeTab === 'special' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                    >
+                        {specialTabLabel}
                     </button>
                 )}
             </div>
@@ -890,20 +964,28 @@ export default function ResultsPage() {
                 </ErrorBoundary>
             )}
 
-            {activeTab === 'tour' && hasTour && selectedTourEvent && (
-                <ErrorBoundary label={tourTabLabel}>
+            {isEventTab(activeTab) && groupEvents.length > 0 && selectedTourEvent && (
+                <ErrorBoundary label={eventTabLabel}>
                     <div className="space-y-6">
-                        {tours.length > 1 && (
+                        {isSpecialTab && (
+                            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                                <strong>{selectedTourEvent.name}</strong> tæller ikke i sæsonstillingen og påvirker ikke din liga-division.
+                                {specialUsesVelo2 && (
+                                    <> Divisionerne er sat ud fra din <strong>vELO2</strong> på ZwiftRacing.app, ikke ud fra din liga-division.</>
+                                )}
+                            </div>
+                        )}
+                        {groupEvents.length > 1 && (
                             <div className="flex flex-col gap-1 w-full sm:w-64">
                                 <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                                    Vælg tour
+                                    {isSpecialTab ? 'Vælg event' : 'Vælg tour'}
                                 </label>
                                 <select
                                     value={selectedTourEvent.id}
                                     onChange={(e) => onTourEventChange(e.target.value)}
                                     className="bg-background border border-input rounded px-3 py-2 text-foreground font-medium w-full"
                                 >
-                                    {tours.map((ev) => (
+                                    {groupEvents.map((ev) => (
                                         <option key={ev.id} value={ev.id}>{ev.name}</option>
                                     ))}
                                 </select>
@@ -916,14 +998,14 @@ export default function ResultsPage() {
                                 onClick={() => setTourSubTab('gc')}
                                 className={`pb-2 px-4 text-sm font-medium transition ${tourSubTab === 'gc' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
                             >
-                                GC
+                                {isSpecialTab ? 'Samlet' : 'GC'}
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setTourSubTab('stages')}
                                 className={`pb-2 px-4 text-sm font-medium transition ${tourSubTab === 'stages' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
                             >
-                                Etaper
+                                {isSpecialTab ? 'Løb' : 'Etaper'}
                             </button>
                         </div>
 
@@ -937,16 +1019,16 @@ export default function ResultsPage() {
                                 selectedCategory={selectedCategory}
                                 setSelectedCategory={setSelectedCategory}
                                 clubByZwiftId={clubByZwiftId}
-                                title={`${selectedGcEvent.name} — GC`}
+                                title={isSpecialTab ? `${selectedGcEvent.name} — Samlet` : `${selectedGcEvent.name} — GC`}
                             />
                         ) : tourSubTab === 'gc' ? (
-                            <p className="text-muted-foreground text-sm">Ingen Tour GC endnu.</p>
+                            <p className="text-muted-foreground text-sm">{isSpecialTab ? 'Ingen samlet stilling endnu.' : 'Ingen Tour GC endnu.'}</p>
                         ) : (
                             <div className="space-y-6">
                                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between bg-card border border-border p-4 rounded-lg shadow-sm">
                                     <div className="flex flex-col gap-1 w-full sm:w-auto">
                                         <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                                            Vælg etape
+                                            {isSpecialTab ? 'Vælg løb' : 'Vælg etape'}
                                         </label>
                                         <select
                                             value={
@@ -962,7 +1044,7 @@ export default function ResultsPage() {
                                         >
                                             {selectedTourStages.map((r) => (
                                                 <option key={r.id} value={resultsViewKey({ mode: 'race', raceId: r.id })}>
-                                                    {r.stageIndex != null ? `Etape ${r.stageIndex}: ${r.name}` : r.name}
+                                                    {r.stageIndex != null && !isSpecialTab ? `Etape ${r.stageIndex}: ${r.name}` : r.name}
                                                 </option>
                                             ))}
                                             {selectedTourStages.length === 0 && (
@@ -975,7 +1057,7 @@ export default function ResultsPage() {
                                         <div className="text-right hidden sm:block">
                                             <div className="text-xs text-muted-foreground mb-0.5">
                                                 {selectedTourEvent.name}
-                                                {selectedRace.stageIndex != null ? ` · Etape ${selectedRace.stageIndex}` : ''}
+                                                {selectedRace.stageIndex != null && !isSpecialTab ? ` · Etape ${selectedRace.stageIndex}` : ''}
                                             </div>
                                             <div className="text-sm font-medium text-card-foreground">{selectedRace.map}</div>
                                             <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'TBD'}{selectedRace.routeName ? ` • ${displayLaps} omgange` : ''}</div>
@@ -984,7 +1066,7 @@ export default function ResultsPage() {
                                 </div>
 
                                 {selectedTourStages.length > 0 ? raceResultsPanel : (
-                                    <p className="text-muted-foreground text-sm">Ingen etaper i denne tour.</p>
+                                    <p className="text-muted-foreground text-sm">{isSpecialTab ? 'Ingen løb i dette event.' : 'Ingen etaper i denne tour.'}</p>
                                 )}
                             </div>
                         )}

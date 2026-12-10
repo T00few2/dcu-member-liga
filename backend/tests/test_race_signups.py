@@ -526,3 +526,18 @@ def test_signup_route_returns_pending(monkeypatch: pytest.MonkeyPatch) -> None:
         response, status = races.signup_race("r1")
     assert status == 200
     assert response.get_json()["status"] == "pending"
+
+
+def test_sync_same_pen_stamps_rating_only_from_fresh_division(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    race = {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()}
+    fake_db.add_race("r1", race)
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-d"))
+    already_in_pen = {"subgroupId": "7158672", "eventId": "5593351", "status": "registered"}
+    fake_db.add_signup("r1", "1", {**already_in_pen, "zwiftUserId": "uuid-d"})
+    # Rider "2" has no user doc: the sync reuses the stored division and must not vouch for it.
+    fake_db.add_signup("r1", "2", {**already_in_pen, "zwiftUserId": "uuid-x", "ligaCategory": "Diamond"})
+
+    rs.sync_race_signups("r1", include_reroutes=True)
+
+    assert fake_db.signups["r1"]["1"].to_dict()["divisionRating"] == "league"
+    assert "divisionRating" not in fake_db.signups["r1"]["2"].to_dict()

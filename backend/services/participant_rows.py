@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from services.power_curve_quality import corrected_watts, is_padded_effort, points_watts
+from services.results.special_races import velo2_category, velo2_division
 
 
 def activity_count_in_range(source: dict | None) -> int | None:
@@ -97,6 +98,12 @@ def build_participant_row(
         "max30Rating": zr.get("max30Rating", "N/A"),
         "max90Rating": zr.get("max90Rating", "N/A"),
         "phenotype": zr.get("phenotype", "N/A"),
+        # vELO2 (ZwiftRacing velo object); None when the rider has no vELO2 yet.
+        "velo2Rating": zr.get("velo2Rating"),
+        "velo2Max30Rating": zr.get("velo2Max30Rating"),
+        "velo2Category": velo2_category(data),          # ZR name, e.g. "Sapphire"
+        "velo2Division": velo2_division(data),          # series-style, e.g. "4. Division"
+        "velo2WomensCategory": zr.get("velo2WomensCategory"),
         "racingScore": zpro.get("racingScore", "N/A"),
         "ligaCategory": lc,
         "zwiftActivityCount": activity_count_in_range(zpc),
