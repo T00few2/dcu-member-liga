@@ -12,6 +12,7 @@ from services.liga_categories_core import _load_liga_settings, _resolve_categori
 from services.participant_rows import build_participant_row
 from services.user_service import UserService
 from services.zwift_tokens import get_valid_access_token
+from services.zwiftracing import phenotype_from_payload
 from routes.users import users_bp
 
 logger = logging.getLogger(__name__)
@@ -111,7 +112,7 @@ def get_stats():
                             "currentRating": (race.get("current") or {}).get("rating", "N/A"),
                             "max30Rating": (race.get("max30") or {}).get("rating", "N/A"),
                             "max90Rating": (race.get("max90") or {}).get("rating", "N/A"),
-                            "phenotype": (data.get("phenotype") or {}).get("value", "N/A"),
+                            "phenotype": phenotype_from_payload(data),
                             "finishes": race.get("finishes", 0),
                             "wins": race.get("wins", 0),
                             "podiums": race.get("podiums", 0),

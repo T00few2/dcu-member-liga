@@ -54,3 +54,19 @@ def test_zwift_racing_fields_unwrap_data_wrapper():
     assert fields["max30Rating"] == 1900
     assert fields["max90Rating"] == 1910
     assert fields["phenotype"] == "Sprinter"
+
+
+def test_phenotype_v4_label_maps_to_display_name():
+    from services.zwiftracing import phenotype_from_payload
+
+    def v4(label):
+        return {"phenotype": {"version": 4, "label": label, "confidence": 0.7, "scores": {}}}
+
+    assert phenotype_from_payload(v4("allRounder")) == "All-Rounder"
+    assert phenotype_from_payload(v4("sprinter")) == "Sprinter"
+    assert phenotype_from_payload(v4("tt")) == "TT"
+    assert phenotype_from_payload(v4("newType")) == "newType"  # unknown: shown as given
+    assert phenotype_from_payload({"phenotype": {"value": "Climber"}}) == "Climber"  # old format
+    assert phenotype_from_payload({"phenotype": None}) == "N/A"
+    assert phenotype_from_payload({}) == "N/A"
+    assert zwift_racing_fields_from_payload({"race": {}, **v4("puncheur")})["phenotype"] == "Puncheur"
