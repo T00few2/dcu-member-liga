@@ -10,7 +10,17 @@ from extensions import db, stats_queue
 from services.division_agent import queue as division_queue
 from services.category_engine import ZR_CATEGORIES, assignment_floor_category, cats_from_defs, serialize_liga_category
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
-from services.results.special_races import velo2_division
+from services.results.special_races import velo2_category
+from services.special_divisions import rider_special_divisions
+
+
+def _safe_special_divisions(user_data: dict) -> dict:
+    """Never let a special-event lookup break the profile."""
+    try:
+        return rider_special_divisions(db, user_data)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Special divisions lookup failed: %s", exc)
+        return {}
 from services.policy_store import (
     POLICY_DATA_POLICY,
     POLICY_PUBLIC_RESULTS,
@@ -170,8 +180,10 @@ def get_profile():
                         else "strava"
                     ),
                     "ligaCategory": lc,
-                    # Division in vELO2 special events (e.g. "4. Division"); None without vELO2.
-                    "velo2Division": velo2_division(user._data),
+                    # vELO2 category (ZwiftRacing name, e.g. "Sapphire"); None without vELO2.
+                    "velo2Category": velo2_category(user._data),
+                    # Per open vELO2 special event: the rider's division, options and lock state.
+                    "specialDivisions": _safe_special_divisions(user._data),
                 }
             ),
             200,

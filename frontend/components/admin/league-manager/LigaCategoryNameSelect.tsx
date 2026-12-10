@@ -1,5 +1,7 @@
 'use client';
 
+import { VELO2_DIVISION_NAMES } from '@/lib/ligaCategories';
+
 interface LigaCategoryNameSelectProps {
   value: string;
   onChange: (value: string) => void;
@@ -32,7 +34,15 @@ export default function LigaCategoryNameSelect({
       {options.map((name) => (
         <option key={name} value={name}>{name}</option>
       ))}
-      {value && !options.includes(value) && (
+      {/* Special events with vELO2 divisions use A–J instead of the league divisions. */}
+      {VELO2_DIVISION_NAMES.some((name) => !options.includes(name)) && (
+        <optgroup label="vELO2-special (A–J)">
+          {VELO2_DIVISION_NAMES.filter((name) => !options.includes(name)).map((name) => (
+            <option key={`velo2-${name}`} value={name}>{name}</option>
+          ))}
+        </optgroup>
+      )}
+      {value && !options.includes(value) && !VELO2_DIVISION_NAMES.includes(value) && (
         <option value={value}>{value}</option>
       )}
     </select>

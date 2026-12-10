@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from services.power_curve_quality import corrected_watts, is_padded_effort, points_watts
-from services.results.special_races import velo2_category, velo2_division
+from services.results.special_races import VELO2_CATEGORY_ORDER, velo2_category
 
 
 def activity_count_in_range(source: dict | None) -> int | None:
@@ -102,7 +102,10 @@ def build_participant_row(
         "velo2Rating": zr.get("velo2Rating"),
         "velo2Max30Rating": zr.get("velo2Max30Rating"),
         "velo2Category": velo2_category(data),          # ZR name, e.g. "Sapphire"
-        "velo2Division": velo2_division(data),          # series-style, e.g. "4. Division"
+        # 1 = Diamond … 10 = Copper, for the category shown above (max30 or current).
+        "velo2CategoryRank": (
+            VELO2_CATEGORY_ORDER.index(velo2_category(data)) + 1 if velo2_category(data) else None
+        ),
         "velo2WomensCategory": zr.get("velo2WomensCategory"),
         "racingScore": zpro.get("racingScore", "N/A"),
         "ligaCategory": lc,

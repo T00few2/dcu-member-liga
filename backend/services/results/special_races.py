@@ -94,15 +94,18 @@ VELO2_CATEGORY_ORDER = [name for name, _lower, _upper in ZR_CATEGORIES]
 
 
 def division_name(number: int) -> str:
-    """Series-style division name, e.g. 3 -> "3. Division"."""
-    return f"{int(number)}. Division"
+    """Letter name for a vELO2 division, e.g. 1 -> "A", 3 -> "C".
+
+    Letters rather than "N. Division" so they never read as a league division.
+    """
+    return chr(ord("A") + int(number) - 1)
 
 
 def velo2_division(user: dict[str, Any] | None) -> str | None:
-    """Division for vELO2 special races: the rider's vELO2 category, named like the series.
+    """Division for vELO2 special races: the rider's vELO2 category, named by a letter.
 
     The ten vELO2 categories are kept as they are and named by their number:
-    Diamond -> "1. Division", Ruby -> "2. Division", … Copper -> "10. Division".
+    Diamond -> "A", Ruby -> "B", … Copper -> "J".
     """
     name = velo2_category(user)
     if not name:

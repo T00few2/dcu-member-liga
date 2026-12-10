@@ -16,11 +16,28 @@ import { useToast } from '@/components/ToastProvider';
 import { usePathname, useRouter } from 'next/navigation';
 import { API_URL } from './api';
 
+/** A rider's division in one vELO2 special event (from GET /profile). */
+export interface SpecialDivisionInfo {
+  eventId: string;
+  eventName: string;
+  /** False while the admin is still grouping divisions: show "TBD". */
+  confirmed: boolean;
+  /** True once the event's first race has started: no more changes. */
+  locked: boolean;
+  baseDivision: string | null;
+  division: string | null;
+  chosenDivision: string | null;
+  /** Divisions the rider may pick: their own and every higher one, top first. */
+  options: string[];
+}
+
 interface AuthContextType {
   user: User | null;
   userCategory: string | null;
-  /** Division in vELO2 special events (e.g. "4. Division"), from the rider's vELO2. */
-  userVelo2Division: string | null;
+  /** Rider's vELO2 category on ZwiftRacing.app (e.g. "Sapphire"); null without a rating. */
+  userVelo2Category: string | null;
+  /** Per open vELO2 special event (by event id): the rider's division and choices. */
+  specialDivisions: Record<string, SpecialDivisionInfo>;
   loading: boolean;
   isRegistered: boolean;
   isAdmin: boolean;
@@ -48,7 +65,8 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType>({
   user: null,
   userCategory: null,
-  userVelo2Division: null,
+  userVelo2Category: null,
+  specialDivisions: {},
   loading: true,
   isRegistered: false,
   isAdmin: false,
@@ -75,7 +93,8 @@ const AuthContext = createContext<AuthContextType>({
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userCategory, setUserCategory] = useState<string | null>(null);
-  const [userVelo2Division, setUserVelo2Division] = useState<string | null>(null);
+  const [userVelo2Category, setUserVelo2Category] = useState<string | null>(null);
+  const [specialDivisions, setSpecialDivisions] = useState<Record<string, SpecialDivisionInfo>>({});
   const [loading, setLoading] = useState(true);
   const [isRegistered, setIsRegistered] = useState(false);
   const [realIsAdmin, setRealIsAdmin] = useState(false);
@@ -111,7 +130,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setRequiredDataPolicyVersion(requiredPolicy || null);
         setRequiredPublicResultsConsentVersion(requiredPublic || null);
         setUserCategory(data?.ligaCategory?.category || null);
-        setUserVelo2Division(data?.velo2Division || null);
+        setUserVelo2Category(data?.velo2Category || null);
+        setSpecialDivisions(data?.specialDivisions && typeof data.specialDivisions === 'object' ? data.specialDivisions : {});
         const policyOk = !!requiredPolicy && (data.dataPolicyVersion === requiredPolicy) && !!data.acceptedDataPolicy;
         const publicOk = !!requiredPublic && (data.publicResultsConsentVersion === requiredPublic) && !!data.acceptedPublicResults;
         setNeedsConsentUpdate(!(policyOk && publicOk));
@@ -123,6 +143,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setRequiredDataPolicyVersion(null);
         setRequiredPublicResultsConsentVersion(null);
         setUserCategory(null);
+        setUserVelo2Category(null);
+        setSpecialDivisions({});
         setProfileLoaded(true);
       }
     } catch (error) {
@@ -133,6 +155,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setRequiredDataPolicyVersion(null);
       setRequiredPublicResultsConsentVersion(null);
       setUserCategory(null);
+      setUserVelo2Category(null);
+      setSpecialDivisions({});
       setProfileLoaded(true);
     }
   }, []);
@@ -166,6 +190,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setRequiredDataPolicyVersion(null);
         setRequiredPublicResultsConsentVersion(null);
         setUserCategory(null);
+        setUserVelo2Category(null);
+        setSpecialDivisions({});
       }
       setLoading(false);
     });
@@ -298,6 +324,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setRequiredDataPolicyVersion(null);
       setRequiredPublicResultsConsentVersion(null);
       setUserCategory(null);
+      setUserVelo2Category(null);
+      setSpecialDivisions({});
       queryClient.removeQueries({ queryKey: ['notification-state'] });
       queryClient.removeQueries({ queryKey: ['profile-dr-verifications'] });
       queryClient.removeQueries({ queryKey: ['unread-news-anonymous'] });
@@ -321,7 +349,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, userCategory, userVelo2Division, loading, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
+      user, userCategory, userVelo2Category, specialDivisions, loading, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
       requiredDataPolicyVersion, requiredPublicResultsConsentVersion,
       authIntent, clearAuthIntent, signInWithGoogle, signInWithZwift, completeZwiftSignIn, isZwiftOnlyLogin, logOut, refreshProfile, refreshClaims,
       isImpersonating, toggleImpersonation, weightVerificationStatus,

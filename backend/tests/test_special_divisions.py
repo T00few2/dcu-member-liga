@@ -1,0 +1,171 @@
+"""Division grouping for vELO2 special events and riders choosing a higher division."""
+from __future__ import annotations
+
+import os
+import sys
+from unittest.mock import MagicMock
+
+for _s in (
+    'firebase_admin', 'firebase_admin.credentials', 'firebase_admin.firestore',
+    'firebase_admin.auth', 'google.cloud', 'google.cloud.firestore',
+):
+    sys.modules.setdefault(_s, MagicMock())
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+
+import pytest
+
+from services.special_divisions import (
+    DivisionConfigError,
+    SpecialDivisionContext,
+    base_division,
+    default_divisions,
+    division_names,
+    division_options,
+    effective_division,
+    event_divisions,
+    validate_divisions,
+)
+
+ORDER = ["Diamond", "Ruby", "Emerald", "Sapphire", "Amethyst", "Platinum", "Gold", "Silver", "Bronze", "Copper"]
+
+
+def _rider(cat: str, zid: str = "1") -> dict:
+    return {"zwiftId": zid, "zwiftRacing": {"velo2Category": cat}}
+
+
+def _grouped(*groups: list[str]) -> dict:
+    return {
+        "id": "e1", "seasonClass": "special", "divisionRating": "velo2",
+        "divisions": [{"name": "?", "velo2Categories": g} for g in groups],
+    }
+
+
+def test_default_is_one_division_per_category_a_to_j():
+    divs = default_divisions()
+    assert [d["name"] for d in divs] == list("ABCDEFGHIJ")
+    assert [d["velo2Categories"] for d in divs] == [[c] for c in ORDER]
+
+
+def test_names_follow_position_so_merging_leaves_bottom_letters_empty():
+    # Merge Bronze + Copper: that division is I and J no longer exists (empty pen).
+    event = _grouped(*[[c] for c in ORDER[:8]], ["Bronze", "Copper"])
+    assert division_names(event) == list("ABCDEFGHI")
+    assert base_division(_rider("Copper"), event) == "I"
+    assert base_division(_rider("Bronze"), event) == "I"
+
+    # Merge Diamond + Ruby at the top: everything below shifts up one letter.
+    top = _grouped(["Diamond", "Ruby"], *[[c] for c in ORDER[2:]])
+    assert base_division(_rider("Ruby"), top) == "A"
+    assert base_division(_rider("Emerald"), top) == "B"
+    assert base_division(_rider("Copper"), top) == "I"
+
+
+def test_validation_rejects_gaps_overlaps_and_wrong_order():
+    with pytest.raises(DivisionConfigError):
+        validate_divisions([])
+    with pytest.raises(DivisionConfigError):
+        validate_divisions([{"velo2Categories": ORDER[:9]}])  # Copper missing
+    with pytest.raises(DivisionConfigError):
+        validate_divisions([{"velo2Categories": ORDER}, {"velo2Categories": ["Copper"]}])  # twice
+    with pytest.raises(DivisionConfigError):
+        validate_divisions([{"velo2Categories": ["Ruby", "Diamond", *ORDER[2:]]}])  # out of order
+    with pytest.raises(DivisionConfigError):
+        validate_divisions([{"velo2Categories": [*ORDER, "Tin"]}])  # unknown
+    ok = validate_divisions([{"name": "ignored", "velo2Categories": [c.lower() for c in ORDER]}])
+    assert ok == [{"name": "A", "velo2Categories": ORDER}]
+
+
+def test_invalid_stored_grouping_falls_back_to_default():
+    event = {"divisions": [{"velo2Categories": ["Diamond"]}]}
+    assert event_divisions(event) == default_divisions()
+
+
+def test_options_are_own_division_and_every_higher_one():
+    event = _grouped(["Diamond", "Ruby"], ["Emerald"], ["Sapphire"], *[[c] for c in ORDER[4:]])
+    assert division_options(event, "C") == ["A", "B", "C"]
+    assert division_options(event, "A") == ["A"]
+    assert division_options(event, None) == []
+
+
+def test_effective_division_honours_only_higher_choices():
+    event = {"id": "e1"}  # default A–J
+    rider = _rider("Sapphire")  # D
+    assert effective_division(rider, event) == "D"
+    assert effective_division(rider, event, "B") == "B"
+    assert effective_division(rider, event, "F") == "D"  # lower: ignored
+    assert effective_division(rider, event, "Z") == "D"  # unknown: ignored
+    assert effective_division({}, event, "A") is None  # no vELO2
+
+
+def test_choice_becomes_moot_after_regroup():
+    # Rider chose B (Ruby) while in C (Emerald); merging Ruby + Emerald makes B their own division.
+    event = _grouped(["Diamond"], ["Ruby", "Emerald"], *[[c] for c in ORDER[3:]])
+    assert effective_division(_rider("Emerald"), event, "B") == "B"
+    assert division_options(event, base_division(_rider("Emerald"), event)) == ["A", "B"]
+
+
+def test_context_uses_each_riders_choice():
+    ctx = SpecialDivisionContext({"id": "e1"}, {"7": "A"})
+    assert ctx.division_for(_rider("Ruby", zid="7")) == "A"
+    assert ctx.division_for(_rider("Ruby", zid="8")) == "B"
+
+
+# ---------------------------------------------------------------------------
+# Rider endpoint: PUT /special-events/<id>/my-division
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def choose_client(monkeypatch):
+    from flask import Flask
+    import routes.admin_specials as mod
+
+    state = {
+        "event": {"id": "e1", "seasonClass": "special", "divisionRating": "velo2", "divisionsConfirmed": True},
+        "races": [{"id": "r1", "date": "2099-12-30T18:00:00Z"}],
+        "saved": [],
+    }
+    monkeypatch.setattr(mod, "db", MagicMock())
+    monkeypatch.setattr(mod, "_auth_user", lambda: ("1", _rider("Sapphire", zid="1")))  # base D
+    monkeypatch.setattr(mod, "load_event", lambda _db, _id: state["event"])
+    monkeypatch.setattr(mod, "event_races", lambda _db, _id: state["races"])
+    monkeypatch.setattr(mod, "save_choice", lambda _db, eid, zid, div: state["saved"].append((eid, zid, div)))
+    monkeypatch.setattr(mod, "reroute_special_signups", lambda *a, **k: {"moved": [], "kept": [], "failed": []})
+    monkeypatch.setattr(mod, "rider_division_info", lambda *a, **k: {})
+    app = Flask(__name__)
+    app.register_blueprint(mod.specials_bp)
+    return app.test_client(), state
+
+
+def test_rider_can_choose_higher_division(choose_client):
+    client, state = choose_client
+    res = client.put("/special-events/e1/my-division", json={"division": "B"})
+    assert res.status_code == 200, res.get_json()
+    assert state["saved"] == [("e1", "1", "B")]
+
+
+def test_rider_back_to_own_division_clears_choice(choose_client):
+    client, state = choose_client
+    assert client.put("/special-events/e1/my-division", json={"division": "D"}).status_code == 200
+    assert client.put("/special-events/e1/my-division", json={"division": None}).status_code == 200
+    assert state["saved"] == [("e1", "1", None), ("e1", "1", None)]
+
+
+def test_rider_cannot_choose_lower_division(choose_client):
+    client, state = choose_client
+    res = client.put("/special-events/e1/my-division", json={"division": "F"})
+    assert res.status_code == 400
+    assert state["saved"] == []
+
+
+def test_no_choice_before_divisions_are_confirmed(choose_client):
+    client, state = choose_client
+    state["event"]["divisionsConfirmed"] = False
+    assert client.put("/special-events/e1/my-division", json={"division": "B"}).status_code == 409
+
+
+def test_no_choice_after_first_race_started(choose_client):
+    client, state = choose_client
+    state["races"] = [{"id": "r1", "date": "2000-01-01T18:00:00Z"}]
+    assert client.put("/special-events/e1/my-division", json={"division": "B"}).status_code == 409
+    assert state["saved"] == []

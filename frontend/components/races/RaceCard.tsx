@@ -142,10 +142,13 @@ export default function RaceCard({
     const elevationEnabled = !deferElevation || elevationInView;
     const raceDate = fromTimestamp(race.date) || new Date(NaN);
     const isPublicVariant = variant === 'public';
-    const { user, isRegistered, userVelo2Division } = useAuth();
-    // vELO2 special events place riders by vELO2, not by their league division.
+    const { user, isRegistered, userVelo2Category, specialDivisions, refreshProfile } = useAuth();
+    // vELO2 special events place riders by the event's vELO2 divisions, not their league division.
     const velo2Race = raceUsesVelo2(race);
-    const userCategory = velo2Race ? userVelo2Division : leagueCategory;
+    const specialInfo = velo2Race && race.special?.eventId ? specialDivisions[race.special.eventId] : undefined;
+    const userCategory = velo2Race ? (specialInfo?.division ?? null) : leagueCategory;
+    const [divisionSaving, setDivisionSaving] = useState(false);
+    const [divisionMessage, setDivisionMessage] = useState('');
     const queryClient = useQueryClient();
     const mySignupsQuery = useMyRaceSignupsQuery();
     const profileQuery = useProfileQuery();
@@ -290,6 +293,8 @@ export default function RaceCard({
     // Show a category hint when multiple categories share the same Zwift event so the user
     // knows which category to select after clicking the race pass link.
     const categoryHint = (() => {
+        // Until the admin confirms the vELO2 grouping (some may be merged), show TBD.
+        if (velo2Race) return specialInfo?.confirmed && specialInfo.division ? specialInfo.division : 'TBD';
         if (race.eventMode === 'single' && (race.singleModeCategories?.length ?? 0) > 1) {
             return userSingleConfig?.category || userCategory || null;
         }
@@ -298,6 +303,29 @@ export default function RaceCard({
         }
         return null;
     })();
+
+    /** Race the whole special event in a higher division (or back in the vELO2 one: null). */
+    const handleDivisionChoice = async (division: string | null) => {
+        if (!user || !specialInfo || divisionSaving) return;
+        setDivisionSaving(true);
+        setDivisionMessage('');
+        try {
+            const token = await user.getIdToken();
+            const res = await fetch(`${API_URL}/special-events/${specialInfo.eventId}/my-division`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ division }),
+            });
+            const data = await res.json().catch(() => ({}));
+            setDivisionMessage(data.message || (res.ok ? 'Division opdateret.' : 'Kunne ikke skifte division.'));
+            await refreshProfile();
+            await queryClient.invalidateQueries({ queryKey: ['race-signups'] });
+        } catch {
+            setDivisionMessage('Netværksfejl – prøv igen');
+        } finally {
+            setDivisionSaving(false);
+        }
+    };
 
     const handleZwiftSignup = async () => {
         if (!user || signupState === 'loading') return;
@@ -503,6 +531,34 @@ export default function RaceCard({
                                 <span className="font-semibold text-card-foreground">{categoryHint}</span>
                             </div>
                         )}
+                        {specialInfo?.confirmed && !specialInfo.locked && !isPast && isRegistered
+                            && specialInfo.options.length > 1 && (
+                            <div className="flex flex-col items-center gap-1 text-sm">
+                                <label className="flex items-center gap-2">
+                                    <span className="text-muted-foreground">Kør i division:</span>
+                                    <select
+                                        value={specialInfo.division ?? ''}
+                                        disabled={divisionSaving}
+                                        onChange={(e) => handleDivisionChoice(
+                                            e.target.value === specialInfo.baseDivision ? null : e.target.value,
+                                        )}
+                                        className="p-1 border border-input rounded bg-background"
+                                    >
+                                        {specialInfo.options.map((d) => (
+                                            <option key={d} value={d}>
+                                                {d}{d === specialInfo.baseDivision ? ' (din vELO2-division)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <span className="text-xs text-muted-foreground text-center">
+                                    Gælder alle løb i {specialInfo.eventName || 'eventet'}, indtil første løb starter.
+                                </span>
+                                {divisionMessage && (
+                                    <span className="text-xs text-center">{divisionMessage}</span>
+                                )}
+                            </div>
+                        )}
                         {isRegistered && !isPast ? (
                             <div className="flex flex-col gap-1">
                                 {isSignedUp ? (
@@ -549,11 +605,9 @@ export default function RaceCard({
                                     </>
                                 ) : (
                                     <>
-                                    {velo2Race && (
+                                    {velo2Race && !userVelo2Category && (
                                         <p className="text-sm text-center text-muted-foreground">
-                                            {userVelo2Division
-                                                ? <>Din division i dette løb (efter vELO2): <strong className="text-card-foreground">{userVelo2Division}</strong></>
-                                                : 'Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb.'}
+                                            Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb.
                                         </p>
                                     )}
                                     <button

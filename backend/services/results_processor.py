@@ -38,8 +38,8 @@ from services.results.special_races import (
     counting_races_by_id,
     race_uses_velo2,
     signup_division_stale,
-    velo2_division,
 )
+from services.special_divisions import SpecialDivisionContext
 from services.results.stage_race_ops import (
     load_races_by_id,
     load_stage_races,
@@ -197,6 +197,9 @@ class ResultsProcessor:
         logger.info(f"Found {len(registered_riders)} registered riders in database.")
         # vELO2 special events place riders by their vELO2 division, not the league one.
         self._division_velo2 = race_uses_velo2(race_data)
+        self._special_ctx = (
+            SpecialDivisionContext.for_race(self.db, race_data) if self._division_velo2 else None
+        )
         signup_categories = self._load_signup_categories(race_id)
 
         # 4. Process Each Source
@@ -1222,7 +1225,8 @@ class ResultsProcessor:
         if not rider_doc:
             return None
         if getattr(self, '_division_velo2', False):
-            return velo2_division(rider_doc)
+            ctx = getattr(self, '_special_ctx', None)
+            return ctx.division_for(rider_doc) if ctx else None
         name = effective_liga_category_name(rider_doc.get('ligaCategory') or {}, self._rank_cats)
         return name or None
 

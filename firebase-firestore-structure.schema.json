@@ -59,7 +59,7 @@
     },
     "stageRaces": {
       "type": "array",
-      "description": "Season events (tours / monuments / classics). Stages are races linked via stageRaceId.",
+      "description": "Season events (tours / monuments / classics) and special events. Stages are races linked via stageRaceId. vELO2 special events have a subcollection riderDivisions/{zwiftId}: {division, zwiftId, setBy: rider|admin, updatedAt} — a rider's chosen higher division for the whole event, locked once its first race starts; backend only.",
       "items": {
         "$ref": "#/$defs/stageRaceDoc"
       }
@@ -992,7 +992,23 @@
         "divisionRating": {
           "type": "string",
           "enum": ["league", "velo2"],
-          "description": "Special events only: league divisions, or vELO2 category named 1. Division … 10. Division"
+          "description": "Special events only: league divisions, or vELO2 divisions (see divisions)"
+        },
+        "divisions": {
+          "type": "array",
+          "description": "vELO2 special events only: groups of vELO2 categories, top to bottom, together Diamond … Copper exactly once. Names follow position (A, B, …), so merging leaves the lowest Zwift pens empty. Missing = one division per category, A (Diamond) … J (Copper). Edited under Admin → Specials.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "description": "A, B, C … by position" },
+              "velo2Categories": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "divisionsConfirmed": {
+          "type": "boolean",
+          "description": "vELO2 special events only: grouping is final. Until true, race cards show the division as TBD and riders cannot choose a higher division."
         },
         "bestRacesCount": {
           "type": "integer",
