@@ -20,6 +20,15 @@ function asObject(value: unknown): Dict {
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Dict) : {};
 }
 
+/** `races.special` (set by the Events API): which special event the race is in. */
+function normalizeSpecialMarker(value: unknown): Race['special'] {
+    const special = asObject(value);
+    const eventId = asString(special.eventId);
+    if (!eventId) return undefined;
+    const divisionRating = asString(special.divisionRating) === 'velo2' ? 'velo2' : 'league';
+    return { eventId, divisionRating };
+}
+
 function asDateString(value: unknown): string {
     if (typeof value === 'string') return value;
     const parsed = fromTimestamp(value as never);
@@ -64,6 +73,7 @@ export function normalizeRace(raw: unknown, id: string): Race {
         manualDeclassifications,
         manualExclusions,
         stageRaceId: asString(data.stageRaceId) || undefined,
+        special: normalizeSpecialMarker(data.special),
         stageIndex: data.stageIndex !== undefined && data.stageIndex !== null
             ? asNumber(data.stageIndex)
             : undefined,
