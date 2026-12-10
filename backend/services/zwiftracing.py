@@ -8,6 +8,35 @@ from config import ZR_AUTH_KEY, ZR_BASE_URL
 logger = logging.getLogger(__name__)
 
 
+_PHENOTYPE_NAMES = {
+    "allrounder": "All-Rounder",
+    "sprinter": "Sprinter",
+    "puncheur": "Puncheur",
+    "pursuiter": "Pursuiter",
+    "climber": "Climber",
+    "tt": "TT",
+}
+
+
+def phenotype_from_payload(data: dict | None) -> str:
+    """Rider phenotype as a display name ("All-Rounder", "Sprinter", …); "N/A" when unknown.
+
+    ZwiftRacing's phenotype v4 gives ``{"label": "allRounder", "confidence", "scores", …}``;
+    older payloads gave ``{"value": "All-Rounder"}``. Both are read.
+    """
+    pheno = (data or {}).get("phenotype")
+    if not isinstance(pheno, dict):
+        return "N/A"
+    label = pheno.get("label")
+    if isinstance(label, str) and label.strip():
+        key = label.strip().replace("-", "").replace("_", "").replace(" ", "").lower()
+        return _PHENOTYPE_NAMES.get(key, label.strip())
+    value = pheno.get("value")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return "N/A"
+
+
 class RateLimitError(Exception):
     """Raised when the ZR API returns HTTP 429 Too Many Requests."""
     pass
@@ -59,7 +88,7 @@ def zwift_racing_fields_from_payload(zr_json: Dict[str, Any] | None) -> Dict[str
         "currentRating": current,
         "max30Rating": floor_max30_with_current(current, max30),
         "max90Rating": max90,
-        "phenotype": (data.get("phenotype") or {}).get("value", "N/A"),
+        "phenotype": phenotype_from_payload(data),
         **velo2_fields_from_payload(data),
     }
 
