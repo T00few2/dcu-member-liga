@@ -121,6 +121,10 @@ export default function RaceForm({
                 setSyncMessage(data.message || 'Sync failed');
                 return;
             }
+            if (data.noZwiftEvent) {
+                setSyncMessage(`No Zwift event yet: updated the division on ${data.divisionsUpdated ?? 0} signup(s).`);
+                return;
+            }
             const parts = [
                 `${data.registered ?? 0} registered`,
                 `${data.moved ?? 0} moved`,

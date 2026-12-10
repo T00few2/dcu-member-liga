@@ -16,6 +16,7 @@ from services.race_signups import (
     SIGNUP_REGISTERED,
     category_change_message,
     is_race_past,
+    race_has_event_id,
     reroute_special_signups,
 )
 from services.results.special_races import VELO2_CATEGORY_ORDER, velo2_category
@@ -107,6 +108,7 @@ def _race_summary(
         "name": str(race.get("name") or race["id"]),
         "date": race.get("date"),
         "started": is_race_past(race),
+        "hasZwiftEvent": race_has_event_id(race),
         "configuredCategories": configured,
         # Divisions riders can be placed in but the race has no pen for: those riders cannot sign up.
         "missingPens": [n for n in names if n not in configured],

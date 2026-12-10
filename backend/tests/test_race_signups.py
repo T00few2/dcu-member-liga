@@ -409,6 +409,55 @@ def test_sync_without_event_is_400(fake_db: FakeDB, zwift: FakeZwiftService) -> 
     assert exc.value.status_code == 400
 
 
+def test_sync_without_event_refreshes_pending_divisions(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {"name": "Race", "date": _future_date(), "eventMode": "single"})
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-1"))
+    fake_db.add_user("2", _user(category="Gold", zwiftId="2", zwiftUserId="uuid-2"))
+    fake_db.add_signup("r1", "1", {"status": "pending", "zwiftId": "1", "ligaCategory": "Gold"})
+    fake_db.add_signup(
+        "r1", "2", {"status": "pending", "zwiftId": "2", "ligaCategory": "Gold", "divisionRating": "league"},
+    )
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["noZwiftEvent"] is True
+    assert summary["divisionsUpdated"] == 1
+    stored = fake_db.signups["r1"]["1"].to_dict()
+    assert stored["ligaCategory"] == "Diamond"
+    assert stored["divisionRating"] == "league"
+    assert stored["status"] == "pending"
+    zwift.batch_register_participants.assert_not_called()
+
+
+def test_sync_without_event_moves_league_signup_to_velo2_division(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    # Signed up while the race was a league race, then the race joined a vELO2 special.
+    fake_db.add_race(
+        "r1",
+        {
+            "name": "Special",
+            "date": _future_date(),
+            "eventMode": "grouped",
+            "raceGroups": [{"name": "A-E", "eventId": "", "categories": [{"category": "G"}]}],
+            "special": {"eventId": "e1", "divisionRating": "velo2"},
+        },
+    )
+    user = _user(category="2. Division", zwiftId="1", zwiftUserId="uuid-1")
+    user["zwiftRacing"] = {"velo2Category": "Gold"}
+    fake_db.add_user("1", user)
+    fake_db.add_signup(
+        "r1", "1", {"status": "pending", "zwiftId": "1", "ligaCategory": "2. Division", "divisionRating": "league"},
+    )
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["divisionsUpdated"] == 1
+    stored = fake_db.signups["r1"]["1"].to_dict()
+    assert stored["ligaCategory"] == "G"
+    assert stored["divisionRating"] == "velo2"
+
+
 def test_count_signups_by_race_skips_failed(fake_db: FakeDB) -> None:
     fake_db.add_race("r1", {"name": "Race 1", "date": _future_date()})
     fake_db.add_race("r2", {"name": "Race 2", "date": _future_date()})

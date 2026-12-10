@@ -24,6 +24,7 @@ interface RaceSummary {
     name: string;
     date?: string;
     started: boolean;
+    hasZwiftEvent: boolean;
     configuredCategories: string[];
     missingPens: string[];
     signups: number;
@@ -191,9 +192,12 @@ export default function SpecialsManager() {
                 headers: await authHeaders(),
             });
             const data = await res.json().catch(() => ({}));
-            setMessage(res.ok
-                ? `Synkroniseret: ${data.registered ?? 0} tilmeldt, ${data.moved ?? 0} flyttet, ${data.failed ?? 0} fejlede.`
-                : (data.message || 'Synkronisering fejlede'));
+            setMessage(!res.ok
+                ? (data.message || 'Synkronisering fejlede')
+                : data.noZwiftEvent
+                ? `Ingen Zwift-event endnu: ${data.divisionsUpdated ?? 0} tilmelding(er) fik opdateret division. `
+                    + 'De registreres på Zwift, når løbet har event-ID\'er.'
+                : `Synkroniseret: ${data.registered ?? 0} tilmeldt, ${data.moved ?? 0} flyttet, ${data.failed ?? 0} fejlede.`);
         } finally {
             setBusy(false);
         }
@@ -399,7 +403,15 @@ export default function SpecialsManager() {
                                 </div>
                                 {race.staleSignups > 0 && (
                                     <div className="text-sm text-amber-700 dark:text-amber-300">
-                                        {race.staleSignups} står i en anden start end deres nuværende division — synkronisér.
+                                        {race.hasZwiftEvent
+                                            ? `${race.staleSignups} står i en anden start end deres nuværende division — synkronisér.`
+                                            : `${race.staleSignups} har en gammel division på tilmeldingen — synkronisér for at opdatere den.`}
+                                    </div>
+                                )}
+                                {!race.hasZwiftEvent && (
+                                    <div className="text-sm text-muted-foreground">
+                                        Løbet har ingen Zwift-event-ID endnu. Tilmeldte venter og bliver registreret på Zwift ved
+                                        første synkronisering, når ID&apos;erne er sat.
                                     </div>
                                 )}
                                 {race.signupsWithoutVelo2 > 0 && (
