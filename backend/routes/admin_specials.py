@@ -10,6 +10,7 @@ from firebase_admin import firestore
 
 from authz import AuthzError, require_admin, verify_user_token
 from extensions import db
+from services.race_structure import race_category_labels
 from services.race_signups import (
     SIGNUP_PENDING,
     SIGNUP_REGISTERED,
@@ -57,20 +58,12 @@ def _velo2_event_or_404(event_id: str) -> tuple[dict[str, Any] | None, Any]:
 
 
 def race_configured_categories(race: dict[str, Any]) -> list[str]:
-    """Category names the race has a Zwift pen for, in the order they are configured."""
-    names: list[str] = []
-    for cfg in race.get("eventConfiguration") or []:
-        names.append(str((cfg or {}).get("category") or "").strip())
-    for cfg in race.get("singleModeCategories") or []:
-        names.append(str((cfg or {}).get("category") or "").strip())
-    for group in race.get("raceGroups") or []:
-        for cfg in (group or {}).get("categories") or []:
-            names.append(str((cfg or {}).get("category") or "").strip())
-    seen: list[str] = []
-    for n in names:
-        if n and n not in seen:
-            seen.append(n)
-    return seen
+    """Category names the race has a Zwift pen for, in the order they are configured.
+
+    Same reading as results and signups (``race_category_labels``): grouped races use
+    ``raceGroups[].categories[].category``, multi-mode races ``eventConfiguration[].customCategory``.
+    """
+    return race_category_labels(race)
 
 
 def _users_by_zwift_id() -> dict[str, dict[str, Any]]:

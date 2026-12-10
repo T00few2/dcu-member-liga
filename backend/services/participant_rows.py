@@ -11,6 +11,14 @@ from services.power_curve_quality import corrected_watts, is_padded_effort, poin
 from services.results.special_races import VELO2_CATEGORY_ORDER, velo2_category
 
 
+
+_VELO2_RANK = {name.lower(): i + 1 for i, name in enumerate(VELO2_CATEGORY_ORDER)}
+
+
+def _velo2_category_rank(name: str | None) -> int | None:
+    """1 = Diamond … 10 = Copper; None for no category or a name ZwiftRacing may add later."""
+    return _VELO2_RANK.get(name.strip().lower()) if isinstance(name, str) else None
+
 def activity_count_in_range(source: dict | None) -> int | None:
     """Ride count for the CP window (typically 90d) from a power-profile payload or stored snapshot."""
     if not isinstance(source, dict):
@@ -103,9 +111,7 @@ def build_participant_row(
         "velo2Max30Rating": zr.get("velo2Max30Rating"),
         "velo2Category": velo2_category(data),          # ZR name, e.g. "Sapphire"
         # 1 = Diamond … 10 = Copper, for the category shown above (max30 or current).
-        "velo2CategoryRank": (
-            VELO2_CATEGORY_ORDER.index(velo2_category(data)) + 1 if velo2_category(data) else None
-        ),
+        "velo2CategoryRank": _velo2_category_rank(velo2_category(data)),
         "velo2WomensCategory": zr.get("velo2WomensCategory"),
         "racingScore": zpro.get("racingScore", "N/A"),
         "ligaCategory": lc,

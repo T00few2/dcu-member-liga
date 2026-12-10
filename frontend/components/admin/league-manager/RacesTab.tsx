@@ -198,6 +198,23 @@ export default function RacesTab({
                 raceData.linkedEventIds = formState.eventConfiguration.map(c => c.eventId).filter(Boolean);
             }
 
+            // An existing race joins or leaves its special event BEFORE it is saved: saving
+            // re-syncs signups, and that sync must already see the new division rating.
+            const specialChange = !attachedToSeasonEvent && specialEventId !== attachedSpecialId;
+            const specialWarnings: string[] = [];
+            const applySpecial = async (raceId: string) => {
+                try {
+                    const note = await setRaceSpecialEvent(raceId, formState.date, token);
+                    if (note) specialWarnings.push(note);
+                } catch (err) {
+                    specialWarnings.push(`Special-event: ${err instanceof Error ? err.message : 'kunne ikke opdateres'}`);
+                }
+                await queryClient.invalidateQueries({ queryKey: ['stageRaces'] });
+            };
+            if (specialChange && formState.editingRaceId) {
+                await applySpecial(formState.editingRaceId);
+            }
+
             const method = formState.editingRaceId ? 'PUT' : 'POST';
             const url = formState.editingRaceId ? `${API_URL}/races/${formState.editingRaceId}` : `${API_URL}/races`;
             const res = await fetch(url, {
@@ -209,16 +226,11 @@ export default function RacesTab({
             if (res.ok) {
                 const data = await res.json();
                 const warnings = Array.isArray(data.warnings) ? [...data.warnings] : [];
-                const savedId = formState.editingRaceId || data.id;
-                if (savedId && !attachedToSeasonEvent && specialEventId !== attachedSpecialId) {
-                    try {
-                        const note = await setRaceSpecialEvent(savedId, formState.date, token);
-                        if (note) warnings.push(note);
-                    } catch (err) {
-                        warnings.push(`Special-event: ${err instanceof Error ? err.message : 'kunne ikke opdateres'}`);
-                    }
-                    await queryClient.invalidateQueries({ queryKey: ['stageRaces'] });
+                // A new race has no signups yet, so it can join its event after it exists.
+                if (specialChange && !formState.editingRaceId && data.id) {
+                    await applySpecial(data.id);
                 }
+                warnings.push(...specialWarnings);
                 if (data.signupSync && (data.signupSync.registered || data.signupSync.failed || data.signupSync.moved)) {
                     warnings.push(
                         `Zwift signup sync: ${data.signupSync.registered ?? 0} registered, ${data.signupSync.moved ?? 0} moved, ${data.signupSync.failed ?? 0} failed`

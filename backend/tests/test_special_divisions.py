@@ -169,3 +169,26 @@ def test_no_choice_after_first_race_started(choose_client):
     state["races"] = [{"id": "r1", "date": "2000-01-01T18:00:00Z"}]
     assert client.put("/special-events/e1/my-division", json={"division": "B"}).status_code == 409
     assert state["saved"] == []
+
+
+def test_pen_check_reads_multi_mode_custom_category():
+    from routes.admin_specials import race_configured_categories
+
+    multi = {"eventMode": "multi", "eventConfiguration": [
+        {"customCategory": "A", "eventId": "1"}, {"customCategory": "B", "eventId": "2"},
+    ]}
+    grouped = {"eventMode": "grouped", "raceGroups": [
+        {"categories": [{"category": "A"}, {"category": "B"}]},
+        {"categories": [{"category": "F"}]},
+    ]}
+    assert race_configured_categories(multi) == ["A", "B"]
+    assert race_configured_categories(grouped) == ["A", "B", "F"]
+
+
+def test_velo2_category_rank_tolerates_case_and_unknown_names():
+    from services.participant_rows import _velo2_category_rank
+
+    assert _velo2_category_rank("Diamond") == 1
+    assert _velo2_category_rank("copper ") == 10
+    assert _velo2_category_rank("Tin") is None
+    assert _velo2_category_rank(None) is None
