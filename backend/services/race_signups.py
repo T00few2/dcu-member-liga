@@ -591,6 +591,42 @@ def _has_pending_or_failed(race_id: str) -> bool:
     return False
 
 
+def _refresh_divisions_without_event(race_id: str, race_data: dict[str, Any]) -> int | None:
+    """Re-take the division of open signups on a race that has no Zwift event yet.
+
+    A signup made before the race was attached to a special event (or before the
+    divisions were regrouped) keeps the division it was taken under. Nothing can be
+    registered on Zwift yet, so only ligaCategory/divisionRating are rewritten.
+
+    Registered signups are left alone: their division records the Zwift pen they are in,
+    which results score them by. They can only move once the race has event IDs again.
+    Returns how many signups changed, or None when the race has no pending/failed signups.
+    """
+    docs = [
+        d for d in _signups_col(race_id).stream()
+        if str((d.to_dict() or {}).get("status") or "") in {SIGNUP_PENDING, SIGNUP_FAILED}
+    ]
+    if not docs:
+        return None
+    ctx = SpecialDivisionContext.for_race(db, race_data) if race_uses_velo2(race_data) else None
+    rating = signup_division_rating(race_data)
+    updated = 0
+    for doc in docs:
+        data = doc.to_dict() or {}
+        zwift_id = str(data.get("zwiftId") or doc.id)
+        udoc = db.collection("users").document(zwift_id).get()
+        if not getattr(udoc, "exists", False):
+            continue
+        category = signup_category(race_data, udoc.to_dict() or {}, ctx)
+        if not category:
+            continue
+        if str(data.get("ligaCategory") or "") == category and data.get("divisionRating") == rating:
+            continue
+        _write_signup(race_id, zwift_id, {"ligaCategory": category, "divisionRating": rating})
+        updated += 1
+    return updated
+
+
 def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[str, Any]:
     """Register pending/failed (and optionally re-route registered) riders on Zwift."""
     if not db:
@@ -600,7 +636,18 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         raise SignupError("Race not found", 404)
     race_data = race_doc.to_dict() or {}
     if not race_has_event_id(race_data):
-        raise SignupError("No Zwift event configured for this race", 400)
+        updated = _refresh_divisions_without_event(race_id, race_data)
+        if updated is None:
+            raise SignupError("No Zwift event configured for this race", 400)
+        return {
+            "registered": 0,
+            "failed": 0,
+            "skipped": 0,
+            "moved": 0,
+            "errors": [],
+            "noZwiftEvent": True,
+            "divisionsUpdated": updated,
+        }
 
     zwift_service = get_zwift_service()
 
