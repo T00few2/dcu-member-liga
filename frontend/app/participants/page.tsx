@@ -40,8 +40,8 @@ interface Participant {
   velo2Rating?: number | null;
   velo2Max30Rating?: number | null;
   velo2Category?: string | null;
-  /** Division used in vELO2 special events, e.g. "4. Division". */
-  velo2Division?: string | null;
+  /** 1 = Diamond … 10 = Copper, for velo2Category. */
+  velo2CategoryRank?: number | null;
   velo2WomensCategory?: string | null;
   phenotype: string;
   racingScore: number | string;
@@ -73,7 +73,7 @@ type SortColumn =
   | 'veloMax30'
   | 'veloMax90'
   | 'velo2'
-  | 'velo2Division'
+  | 'velo2Category'
   | 'phenotype';
 
 type SortDirection = 'asc' | 'desc';
@@ -92,19 +92,18 @@ const COLUMN_HELP: Partial<Record<SortColumn, string>> = {
     + 'kategorien låses efter første ligaløb. ! = i grace-zonen, !! = over grace-grænsen.',
   velo2:
     'vELO2 er ZwiftRacing.apps nye rating (skala ca. 0–1000). Bruges kun til special-events.',
-  velo2Division:
-    'Divisionen i special-events med vELO2-divisioner: rytterens vELO2-kategori (bedste fra de sidste '
-    + '30 dage, ellers den nuværende), nummereret 1. Division (Diamond) til 10. Division (Copper).',
+  velo2Category:
+    'Rytterens vELO2-kategori (bedste fra de sidste 30 dage, ellers den nuværende), Diamond til Copper. '
+    + 'Den bestemmer divisionen i special-events med vELO2-divisioner.',
   ligaKatMax30:
     'Den liga-kategori rytterens nuværende max30-vELO svarer til – altså hvor rytteren '
     + 'ville blive placeret i dag. Kan afvige fra den tildelte Liga Kat, fordi den låses '
     + 'efter første ligaløb.',
 };
 
-/** "4. Division" -> -4, so a descending sort puts 1. Division first; no division sorts last. */
-function velo2DivisionNumber(name?: string | null): number {
-  const n = parseInt(String(name ?? ''), 10);
-  return Number.isFinite(n) ? -n : -Infinity;
+/** Diamond (1) -> -1, so a descending sort puts Diamond first; no category sorts last. */
+function velo2CategorySortValue(rank?: number | null): number {
+  return typeof rank === 'number' && Number.isFinite(rank) ? -rank : -Infinity;
 }
 
 function getNumericValue(value: number | string | null | undefined): number | null {
@@ -156,7 +155,7 @@ function getSortValue(p: Participant, col: SortColumn, powerUnit: PowerUnit): st
     case 'veloMax30': return p.max30Rating !== 'N/A' ? Number(p.max30Rating) : -Infinity;
     case 'veloMax90': return p.max90Rating !== 'N/A' ? Number(p.max90Rating) : -Infinity;
     case 'velo2': return getNumericValue(p.velo2Rating) ?? -Infinity;
-    case 'velo2Division': return velo2DivisionNumber(p.velo2Division);
+    case 'velo2Category': return velo2CategorySortValue(p.velo2CategoryRank);
     case 'phenotype': return p.phenotype !== 'N/A' ? p.phenotype?.toLowerCase() ?? '' : '';
     default: return '';
   }
@@ -395,8 +394,8 @@ function ParticipantsPageContent() {
                 <th {...thProps('velo2', NUMERIC_COLUMN)}>
                   vELO2 <SortIcon active={sortCol === 'velo2'} direction={sortDir} />
                 </th>
-                <th {...thProps('velo2Division')}>
-                  vELO2 Div <SortIcon active={sortCol === 'velo2Division'} direction={sortDir} />
+                <th {...thProps('velo2Category')}>
+                  vELO2 Kat <SortIcon active={sortCol === 'velo2Category'} direction={sortDir} />
                 </th>
                 <th {...thProps('zftp', NUMERIC_COLUMN)}>
                   zFTP <SortIcon active={sortCol === 'zftp'} direction={sortDir} />
@@ -486,11 +485,10 @@ function ParticipantsPageContent() {
                     <td
                       className="px-3 py-3 whitespace-nowrap text-card-foreground"
                       title={[
-                        p.velo2Category ? `vELO2 ${p.velo2Category}` : '',
                         p.velo2WomensCategory ? `kvinder: ${p.velo2WomensCategory}` : '',
                       ].filter(Boolean).join(' · ') || undefined}
                     >
-                      {p.velo2Division || '-'}
+                      {p.velo2Category || '-'}
                     </td>
                     <td className={`px-3 py-3 font-mono text-card-foreground whitespace-nowrap ${NUMERIC_COLUMN}`}>
                       {formatPower(p.zftp, p, powerUnit)}

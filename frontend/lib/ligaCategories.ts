@@ -50,7 +50,8 @@ export const ZR_CATEGORY_GEMS: Record<string, { gem: string; color: string; text
   Copper: { gem: '🔶', color: '#b87333', textColor: '#fff' },
 };
 
-const LETTER_CATS = ['A', 'B', 'C', 'D', 'E'];
+/** Divisions in vELO2 special events: A (Diamond) … J (Copper). Same as the backend's velo2_division. */
+export const VELO2_DIVISION_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 
 /** Official Zwift A–E badge colors (white letter on the category disc). */
 export const ZWIFT_CATEGORY_COLORS: Record<string, CategoryBadgeColors> = {
@@ -87,7 +88,8 @@ export function ligaCategoryNames(settings?: { ligaCategories?: LigaCategoryDef[
 }
 
 export function categoryRankOrder(settings?: { ligaCategories?: LigaCategoryDef[] } | null): string[] {
-  return [...ligaCategoryNames(settings), ...LETTER_CATS];
+  // Letters cover both the legacy A–E categories and the vELO2 special divisions A–J.
+  return [...ligaCategoryNames(settings), ...VELO2_DIVISION_NAMES];
 }
 
 export function categoryFromVelo(rating: number | string, cats: LigaCategoryDef[]): string {

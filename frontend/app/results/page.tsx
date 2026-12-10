@@ -54,10 +54,9 @@ import {
 } from '@/lib/seasonUi';
 
 const DEFAULT_CATEGORY_RANK = [
-    // Special events with vELO2 divisions use "1. Division" … "10. Division".
-    ...Array.from({ length: 10 }, (_, i) => `${i + 1}. Division`),
     'Diamond', 'Ruby', 'Emerald', 'Sapphire', 'Amethyst', 'Platinum', 'Gold', 'Silver', 'Bronze', 'Copper',
-    'A', 'B', 'C', 'D', 'E',
+    // Also the vELO2 special-event divisions, A (Diamond) … J (Copper).
+    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J',
 ];
 
 type ResultsTab = 'standings' | 'results' | 'tour' | 'special';

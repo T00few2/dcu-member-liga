@@ -71,12 +71,12 @@ def test_zwift_racing_fields_include_velo2_and_keep_legacy():
 
 
 # ---------------------------------------------------------------------------
-# vELO2 division: the ten vELO2 categories, named like the series
+# vELO2 division: the ten vELO2 categories, named A … J
 # ---------------------------------------------------------------------------
 
-def test_division_names_run_from_1_to_10():
-    assert velo2_division_names()[0] == "1. Division"
-    assert velo2_division_names()[-1] == "10. Division"
+def test_division_names_run_from_a_to_j():
+    assert velo2_division_names()[0] == "A"
+    assert velo2_division_names()[-1] == "J"
     assert len(velo2_division_names()) == 10
 
 
@@ -84,9 +84,9 @@ def test_velo2_division_prefers_max30_then_current():
     with_max30 = {"zwiftRacing": {"velo2Max30Category": "Ruby", "velo2Category": "Emerald"}}
     no_max30 = {"zwiftRacing": {"velo2Max30Category": None, "velo2Category": "Sapphire"}}
     assert velo2_category(with_max30) == "Ruby"
-    assert velo2_division(with_max30) == "2. Division"
-    assert velo2_division(no_max30) == "4. Division"
-    assert velo2_division({"zwiftRacing": {"velo2Category": "Copper"}}) == "10. Division"
+    assert velo2_division(with_max30) == "B"
+    assert velo2_division(no_max30) == "D"
+    assert velo2_division({"zwiftRacing": {"velo2Category": "Copper"}}) == "J"
 
 
 def test_velo2_division_none_without_rating():
@@ -99,7 +99,7 @@ def test_signup_category_uses_velo2_for_velo2_special_race():
 
     race = {"special": {"eventId": "e1", "divisionRating": "velo2"}}
     user = {"zwiftRacing": {"velo2Category": "Gold"}, "ligaCategory": {"category": "2. Division"}}
-    assert signup_category(race, user) == "7. Division"
+    assert signup_category(race, user) == "G"
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def _special_race(race_id: str, first: str, second: str) -> dict:
         "stageRaceId": "nytaar",
         "type": "scratch",
         "special": {"eventId": "nytaar", "divisionRating": "velo2"},
-        "results": {"4. Division": [_rider(first, first.upper(), 1000), _rider(second, second.upper(), 2000)]},
+        "results": {"D": [_rider(first, first.upper(), 1000), _rider(second, second.upper(), 2000)]},
     }
 
 
@@ -222,7 +222,7 @@ def test_season_standings_ignore_special_event():
     special = {
         "name": "Nytårsspecial", "seasonClass": "special", "divisionRating": "velo2",
         "resultsPhase": "finalized", "bestRacesCount": 2,
-        "standings": {"4. Division": [{"zwiftId": "x", "name": "X", "totalPoints": 200}]},
+        "standings": {"D": [{"zwiftId": "x", "name": "X", "totalPoints": 200}]},
     }
     db = _FakeDb({
         "league": {"settings": settings},
@@ -252,7 +252,7 @@ def test_special_event_gc_sums_league_rank_points():
         [_special_race("s1", "x", "y"), _special_race("s2", "x", "y")],
         2,
     )
-    rows = gc["4. Division"]
+    rows = gc["D"]
     assert [row["zwiftId"] for row in rows] == ["x", "y"]
     assert rows[0]["totalPoints"] == 200
     assert rows[1]["totalPoints"] == 188
@@ -281,8 +281,8 @@ def test_women_view_keeps_special_out_of_season_but_has_its_gc():
     assert season_riders == {"b"}
 
     special_gc = next(e for e in view["events"] if e["id"] == "nytaar")["standings"]
-    assert [row["zwiftId"] for row in special_gc["4. Division"]] == ["w"]
-    assert special_gc["4. Division"][0]["totalPoints"] == 200
+    assert [row["zwiftId"] for row in special_gc["D"]] == ["w"]
+    assert special_gc["D"][0]["totalPoints"] == 200
 
 
 # ---------------------------------------------------------------------------
@@ -293,7 +293,7 @@ def test_signup_division_stale_both_ways():
     from services.results.special_races import signup_division_stale
 
     legacy = {"ligaCategory": "3. Division"}  # no marker: taken under league divisions
-    velo2_signup = {"ligaCategory": "5. Division", "divisionRating": "velo2"}
+    velo2_signup = {"ligaCategory": "E", "divisionRating": "velo2"}
     league_signup = {"ligaCategory": "3. Division", "divisionRating": "league"}
     assert signup_division_stale(legacy, velo2=True)
     assert signup_division_stale(league_signup, velo2=True)
@@ -307,7 +307,7 @@ def test_velo2_results_ignore_league_era_signup():
 
     signups = {
         "early": {"zwiftId": "early", "status": "registered", "ligaCategory": "3. Division"},
-        "late": {"zwiftId": "late", "status": "registered", "ligaCategory": "5. Division",
+        "late": {"zwiftId": "late", "status": "registered", "ligaCategory": "E",
                  "divisionRating": "velo2"},
     }
 
@@ -319,7 +319,7 @@ def test_velo2_results_ignore_league_era_signup():
     db.collection.return_value.document.return_value.collection.return_value = _Signups()
     rp = ResultsProcessor(db, MagicMock(), MagicMock())
     rp._division_velo2 = True
-    assert rp._load_signup_categories("r1") == {"late": "5. Division"}
+    assert rp._load_signup_categories("r1") == {"late": "E"}
     rp._division_velo2 = False
     assert rp._load_signup_categories("r1") == {"early": "3. Division"}
 
@@ -339,12 +339,12 @@ def test_refresh_signup_division_writes_only_when_changed(monkeypatch):
     velo2_race = {"special": {"eventId": "e", "divisionRating": "velo2"}}
 
     # League-era signup already in the right pen: rating and division get updated.
-    rs._refresh_signup_division("r1", "z1", {"ligaCategory": "3. Division"}, "5. Division", velo2_race)
-    assert writes == [("z1", {"ligaCategory": "5. Division", "divisionRating": "velo2"})]
+    rs._refresh_signup_division("r1", "z1", {"ligaCategory": "3. Division"}, "E", velo2_race)
+    assert writes == [("z1", {"ligaCategory": "E", "divisionRating": "velo2"})]
 
     # Already current: no write.
     writes.clear()
     rs._refresh_signup_division(
-        "r1", "z1", {"ligaCategory": "5. Division", "divisionRating": "velo2"}, "5. Division", velo2_race,
+        "r1", "z1", {"ligaCategory": "E", "divisionRating": "velo2"}, "E", velo2_race,
     )
     assert writes == []

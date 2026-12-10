@@ -330,6 +330,18 @@
       "name": "Example Special",
       "seasonClass": "special",
       "divisionRating": "velo2",
+      "divisions": [
+        { "name": "A", "velo2Categories": ["Diamond"] },
+        { "name": "B", "velo2Categories": ["Ruby"] },
+        { "name": "C", "velo2Categories": ["Emerald"] },
+        { "name": "D", "velo2Categories": ["Sapphire"] },
+        { "name": "E", "velo2Categories": ["Amethyst"] },
+        { "name": "F", "velo2Categories": ["Platinum"] },
+        { "name": "G", "velo2Categories": ["Gold"] },
+        { "name": "H", "velo2Categories": ["Silver"] },
+        { "name": "I", "velo2Categories": ["Bronze", "Copper"] }
+      ],
+      "divisionsConfirmed": false,
       "bestRacesCount": 2,
       "resultsPhase": "provisional",
       "standings": {},

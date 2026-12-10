@@ -40,6 +40,8 @@ interface RaceFormProps {
     onSave: (e: React.FormEvent) => void;
     categoryOptions?: string[];
     onResetGroupsFromTemplate?: () => void;
+    /** Extra fields under the basic fields (the special-event picker). */
+    specialEventField?: React.ReactNode;
 }
 
 interface RouteProfileSegment {
@@ -85,6 +87,7 @@ export default function RaceForm({
     onSave,
     categoryOptions = [],
     onResetGroupsFromTemplate,
+    specialEventField,
 }: RaceFormProps) {
     const [loadingRouteProfile, setLoadingRouteProfile] = useState(false);
     const [savingRouteProfile, setSavingRouteProfile] = useState(false);
@@ -309,6 +312,7 @@ export default function RaceForm({
             <form onSubmit={onSave} className="space-y-6">
                 {/* Basic Info */}
                 <RaceBasicFields />
+                {specialEventField}
 
                 {/* Route Selection */}
                 <RaceRouteSelector routes={routes} />

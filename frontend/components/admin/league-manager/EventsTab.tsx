@@ -49,8 +49,8 @@ function DivisionRatingSelect({
             </select>
             <p className="text-xs text-muted-foreground mt-1">
                 Løbene tæller ikke i sæsonstilling, trøjer eller divisionslås. Med vELO2 placeres
-                rytterne ved tilmelding i en division ud fra deres vELO2 (samme divisionsnavne som i
-                sæsonen, fx &quot;3. Division&quot;) — opsæt løbenes kategorier som til et normalt løb.
+                rytterne i en division ud fra deres vELO2, A til J. Løbene skal have Zwift-starter A–J;
+                hvilke vELO2-kategorier hver division dækker, styres under Admin → Specials.
             </p>
         </div>
     );
