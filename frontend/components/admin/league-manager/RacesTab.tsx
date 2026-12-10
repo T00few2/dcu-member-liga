@@ -212,32 +212,23 @@ export default function RacesTab({
                 const data = await res.json();
                 const warnings = Array.isArray(data.warnings) ? [...data.warnings] : [];
                 // The event changes only once the race itself is saved, so a failed save changes
-                // nothing. The save's own signup sync ran under the old division rating, so an
-                // existing race is synced again afterwards to put its riders in the right pens.
+                // nothing. Pens are NOT moved here: the race may not have the new division pens
+                // yet, and a failed move would drop registered riders. The admin syncs when ready.
                 const savedId = formState.editingRaceId || data.id;
                 if (specialChange && savedId) {
-                    let attached = false;
                     try {
                         const note = await setRaceSpecialEvent(savedId, formState.date, token);
                         if (note) warnings.push(note);
-                        attached = true;
                     } catch (err) {
                         warnings.push(`Special-event: ${err instanceof Error ? err.message : 'kunne ikke opdateres'}`);
                     }
                     await queryClient.invalidateQueries({ queryKey: ['stageRaces'] });
-                    if (attached && formState.editingRaceId) {
-                        const syncRes = await fetch(`${API_URL}/races/${savedId}/sync-signups`, {
-                            method: 'POST',
-                            headers: { Authorization: `Bearer ${token}` },
-                        });
-                        const sync = await syncRes.json().catch(() => ({}));
-                        if (!syncRes.ok) {
-                            warnings.push(`Tilmeldinger ikke synkroniseret efter event-skift: ${sync.message || syncRes.status}`);
-                        } else if (sync.registered || sync.moved || sync.failed) {
-                            warnings.push(
-                                `Signup sync efter event-skift: ${sync.registered ?? 0} registered, ${sync.moved ?? 0} moved, ${sync.failed ?? 0} failed`,
-                            );
-                        }
+                    if (formState.editingRaceId) {
+                        warnings.push(
+                            'Løbets special-event er ændret. Eksisterende tilmeldinger står stadig i de gamle Zwift-starter: '
+                            + 'tjek at løbet har starterne til de nye divisioner, og tryk derefter "Sync signups to Zwift" '
+                            + '(eller synkronisér under Admin → Specials).',
+                        );
                     }
                 }
                 if (data.signupSync && (data.signupSync.registered || data.signupSync.failed || data.signupSync.moved)) {
