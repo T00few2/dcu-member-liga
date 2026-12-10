@@ -203,8 +203,11 @@ export default function RaceCard({
           )
         : ((userSingleConfig?.sprints && userSingleConfig.sprints.length > 0) ? userSingleConfig.sprints : (race.sprints || []));
 
-    const resolvedSprintsToShow = sprintsToShow.length > 0
-        ? sprintsToShow
+    // A rider whose category is in no group/config (e.g. no division yet) sees the same
+    // sprints as the public card rather than none.
+    const publicSprints = sprintsToShow.length > 0 ? sprintsToShow : getPublicSprints(race);
+    const resolvedSprintsToShow = publicSprints.length > 0
+        ? publicSprints
         : fallbackSprintsFromSelectedKeys(race.selectedSegments);
 
     const showingSplits = segmentModeForDisplay(race, isPublicVariant ? undefined : userCategory) === 'split';
