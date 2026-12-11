@@ -95,6 +95,7 @@ describe('Participants table layout', () => {
       'ZR Kat',
       'Liga Kat (max30)',
       'Liga Kat',
+      'vELO2 Kat',
     ]);
 
     const ligaKatHeader = screen.getByText(/^Liga Kat$/).closest('th')!;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { getZwiftInsiderUrl, API_URL } from '@/lib/api';
@@ -15,12 +15,15 @@ import SprintsByLap, {
 import type { Race, Sprint, EventCategoryConfig, CategoryConfig } from '@/types/live';
 import type { LeagueSettings, RaceGroup } from '@/types/admin';
 import { useRouteElevationQuery, useRaceSegmentsQuery, useMyRaceSignupsQuery, useRaceSignupCountsQuery } from '@/hooks/queries';
+import { useProfileQuery } from '@/hooks/queries/useProfileQuery';
+import { browserCanRecord, recorderWindowOpen, slotStartMs } from '@/lib/dualRecording/window';
 import { useAuth } from '@/lib/auth-context';
 import { scaleRaceDistanceKm } from '@/hooks/useLeagueData';
 import { formatOmgangeDisplay } from '@/lib/raceLaps';
 import { segmentModeForDisplay } from '@/lib/racePointsSplit';
 import { mergeElevationProfileWithLapBanners, tileProfileSegments, lapLengthKmFromElevation } from '@/lib/routeProfileSegments';
 import { useInViewOnce } from '@/hooks/useInViewOnce';
+import { raceUsesVelo2 } from '@/lib/seasonUi';
 
 interface RaceCardProps {
     race: Race;
@@ -125,7 +128,7 @@ function getPublicSprints(race: Race): Sprint[] {
 export default function RaceCard({
     race,
     leagueSettings,
-    userCategory,
+    userCategory: leagueCategory,
     isPast = false,
     showPointsSplit = true,
     variant = 'full',
@@ -139,9 +142,16 @@ export default function RaceCard({
     const elevationEnabled = !deferElevation || elevationInView;
     const raceDate = fromTimestamp(race.date) || new Date(NaN);
     const isPublicVariant = variant === 'public';
-    const { user, isRegistered } = useAuth();
+    const { user, isRegistered, userVelo2Category, specialDivisions, refreshProfile } = useAuth();
+    // vELO2 special events place riders by the event's vELO2 divisions, not their league division.
+    const velo2Race = raceUsesVelo2(race);
+    const specialInfo = velo2Race && race.special?.eventId ? specialDivisions[race.special.eventId] : undefined;
+    const userCategory = velo2Race ? (specialInfo?.division ?? null) : leagueCategory;
+    const [divisionSaving, setDivisionSaving] = useState(false);
+    const [divisionMessage, setDivisionMessage] = useState('');
     const queryClient = useQueryClient();
     const mySignupsQuery = useMyRaceSignupsQuery();
+    const profileQuery = useProfileQuery();
     const signupCountsQuery = useRaceSignupCountsQuery();
     const persistedStatus = mySignupsQuery.data?.[race.id]?.status;
     const signupCount = signupCountsQuery.data?.[race.id] ?? 0;
@@ -149,6 +159,15 @@ export default function RaceCard({
     const [signupMessage, setSignupMessage] = useState('');
     const [showUnsignupConfirm, setShowUnsignupConfirm] = useState(false);
     const isSignedUp = persistedStatus === 'pending' || persistedStatus === 'registered';
+    const slotStart = slotStartMs(race, userCategory);
+    const [canRecordHere, setCanRecordHere] = useState(false);
+    useEffect(() => { setCanRecordHere(browserCanRecord()); }, []);
+    const showDualRecorder = !isPublicVariant
+        && isSignedUp
+        && profileQuery.data?.dualRecordingMethod === 'direct'
+        && slotStart != null
+        && recorderWindowOpen(slotStart)
+        && canRecordHere;
     const userConfig = race.eventMode === 'multi' ? getUserEventConfig(race, userCategory) : null;
     const userSingleConfig = (race.eventMode !== 'multi' && race.eventMode !== 'grouped') ? getUserSingleConfig(race, userCategory) : null;
     const userGroupConfig = race.eventMode === 'grouped' ? getUserGroupConfig(race, userCategory) : null;
@@ -184,8 +203,17 @@ export default function RaceCard({
           )
         : ((userSingleConfig?.sprints && userSingleConfig.sprints.length > 0) ? userSingleConfig.sprints : (race.sprints || []));
 
-    const resolvedSprintsToShow = sprintsToShow.length > 0
-        ? sprintsToShow
+    // A rider whose category is in no group/config (e.g. a league division on a vELO2 race)
+    // sees the same sprints as the public card rather than none. A rider who does match a
+    // group/config keeps its own (possibly empty) sprints.
+    const matchedNoConfig = race.eventMode === 'multi'
+        ? !userConfig && (race.eventConfiguration?.length ?? 0) > 0
+        : race.eventMode === 'grouped'
+        ? !userGroupConfig && (race.raceGroups?.length ?? 0) > 0
+        : !userSingleConfig && (race.singleModeCategories?.length ?? 0) > 0;
+    const publicSprints = sprintsToShow.length === 0 && matchedNoConfig ? getPublicSprints(race) : sprintsToShow;
+    const resolvedSprintsToShow = publicSprints.length > 0
+        ? publicSprints
         : fallbackSprintsFromSelectedKeys(race.selectedSegments);
 
     const showingSplits = segmentModeForDisplay(race, isPublicVariant ? undefined : userCategory) === 'split';
@@ -217,6 +245,7 @@ export default function RaceCard({
     const resolvedProfileSprintsToShow = resolvedSprintsToShow.map((seg) => {
         const segId = String(seg.id || '').trim();
         if (!segId || eventSegments.length === 0) return seg;
+        if (Number(seg.lap) === 0 && !(Number(seg.count) > 0)) return seg;
 
         const desiredCount = Number.isFinite(seg.count) && seg.count > 0 ? seg.count : 1;
         const desiredDir = normalizeDirectionForMatch(seg.direction, seg.name);
@@ -273,6 +302,8 @@ export default function RaceCard({
     // Show a category hint when multiple categories share the same Zwift event so the user
     // knows which category to select after clicking the race pass link.
     const categoryHint = (() => {
+        // Until the admin confirms the vELO2 grouping (some may be merged), show TBD.
+        if (velo2Race) return specialInfo?.confirmed && specialInfo.division ? specialInfo.division : 'TBD';
         if (race.eventMode === 'single' && (race.singleModeCategories?.length ?? 0) > 1) {
             return userSingleConfig?.category || userCategory || null;
         }
@@ -281,6 +312,29 @@ export default function RaceCard({
         }
         return null;
     })();
+
+    /** Race the whole special event in a higher division (or back in the vELO2 one: null). */
+    const handleDivisionChoice = async (division: string | null) => {
+        if (!user || !specialInfo || divisionSaving) return;
+        setDivisionSaving(true);
+        setDivisionMessage('');
+        try {
+            const token = await user.getIdToken();
+            const res = await fetch(`${API_URL}/special-events/${specialInfo.eventId}/my-division`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ division }),
+            });
+            const data = await res.json().catch(() => ({}));
+            setDivisionMessage(data.message || (res.ok ? 'Division opdateret.' : 'Kunne ikke skifte division.'));
+            await refreshProfile();
+            await queryClient.invalidateQueries({ queryKey: ['race-signups'] });
+        } catch {
+            setDivisionMessage('Netværksfejl – prøv igen');
+        } finally {
+            setDivisionSaving(false);
+        }
+    };
 
     const handleZwiftSignup = async () => {
         if (!user || signupState === 'loading') return;
@@ -469,12 +523,49 @@ export default function RaceCard({
                     </div>
                 )}
 
+                {showDualRecorder && (
+                    <Link
+                        href={`/dual-record/${race.id}`}
+                        className="mb-3 block w-full rounded-lg bg-primary py-3 px-4 text-center font-bold text-primary-foreground"
+                    >
+                        Optag dual
+                    </Link>
+                )}
+
                 {!isPublicVariant && (race.preRegisterAllowed || racePassHref) ? (
                     <div className="flex flex-col gap-2">
                         {categoryHint && !(isRegistered && !isPast && isSignedUp) && (
                             <div className="flex items-center justify-center gap-2 text-sm bg-muted/40 border border-border rounded-lg px-4 py-2">
                                 <span className="text-muted-foreground">Kategori:</span>
                                 <span className="font-semibold text-card-foreground">{categoryHint}</span>
+                            </div>
+                        )}
+                        {specialInfo?.confirmed && !specialInfo.locked && !isPast && isRegistered
+                            && specialInfo.options.length > 1 && (
+                            <div className="flex flex-col items-center gap-1 text-sm">
+                                <label className="flex items-center gap-2">
+                                    <span className="text-muted-foreground">Kør i division:</span>
+                                    <select
+                                        value={specialInfo.division ?? ''}
+                                        disabled={divisionSaving}
+                                        onChange={(e) => handleDivisionChoice(
+                                            e.target.value === specialInfo.baseDivision ? null : e.target.value,
+                                        )}
+                                        className="p-1 border border-input rounded bg-background"
+                                    >
+                                        {specialInfo.options.map((d) => (
+                                            <option key={d} value={d}>
+                                                {d}{d === specialInfo.baseDivision ? ' (din vELO2-division)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <span className="text-xs text-muted-foreground text-center">
+                                    Gælder alle løb i {specialInfo.eventName || 'eventet'}, indtil første løb starter.
+                                </span>
+                                {divisionMessage && (
+                                    <span className="text-xs text-center">{divisionMessage}</span>
+                                )}
                             </div>
                         )}
                         {isRegistered && !isPast ? (
@@ -522,6 +613,12 @@ export default function RaceCard({
                                         </p>
                                     </>
                                 ) : (
+                                    <>
+                                    {velo2Race && !userVelo2Category && (
+                                        <p className="text-sm text-center text-muted-foreground">
+                                            Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb.
+                                        </p>
+                                    )}
                                     <button
                                         onClick={handleZwiftSignup}
                                         disabled={signupState === 'loading'}
@@ -529,6 +626,7 @@ export default function RaceCard({
                                     >
                                         {signupState === 'loading' ? 'Tilmelder...' : persistedStatus === 'failed' ? 'Prøv igen' : 'Tilmeld'}
                                     </button>
+                                    </>
                                 )}
                                 {(signupMessage || persistedStatus === 'failed') && (
                                     <p className={`text-sm text-center ${signupState === 'error' || persistedStatus === 'failed' ? 'text-red-500' : 'text-green-600'}`}>

@@ -14,6 +14,7 @@ from .time_series import (
     _resample_power_to_1hz,
 )
 
+from services.strava_efforts import StreamUnavailable
 logger = logging.getLogger(__name__)
 
 # Among overlapping Strava files, pick the least Zwift-like trace so a
@@ -21,6 +22,10 @@ logger = logging.getLogger(__name__)
 # cooldown) score even lower, so ignore anything below the floor — unless the
 # only remaining non-export file is a truncated dual recording (late start /
 # early stop) that still finishes with the race.
+#
+# A head unit often keeps Zwift's activity title ("Zwift - Race: …"). That
+# title only counts as the Zwift upload when Strava does not say which device
+# recorded the file. A known non-Zwift device stays eligible below 0.995.
 _ZWIFT_EXPORT_CORR = 0.995
 _ZWIFT_EXPORT_NAMED_CORR = 0.98
 _MIN_DUAL_RECORDING_CORR = 0.40
@@ -50,12 +55,28 @@ def _is_zwift_named(act: dict) -> bool:
     return _strava_activity_name(act).lower().startswith("zwift")
 
 
+def _recorded_on_zwift(act: dict) -> bool | None:
+    """True/False when Strava identifies the recording device. None if unknown."""
+    device = str(act.get("deviceName") or "").strip().lower()
+    if device:
+        return device == "zwift" or device.startswith("zwift ")
+    external = str(act.get("externalId") or "").strip().lower()
+    if external.startswith("zwift-") or external.startswith("zwift_"):
+        return True
+    return None
+
+
 def _is_zwift_export(act: dict, similarity: float | None) -> bool:
     if similarity is None:
         return False
     if similarity >= _ZWIFT_EXPORT_CORR:
         return True
-    return similarity >= _ZWIFT_EXPORT_NAMED_CORR and _is_zwift_named(act)
+    if similarity < _ZWIFT_EXPORT_NAMED_CORR:
+        return False
+    recorded_on_zwift = _recorded_on_zwift(act)
+    if recorded_on_zwift is not None:
+        return recorded_on_zwift
+    return _is_zwift_named(act)
 
 
 def _activity_duration_sec(act: dict) -> int:
@@ -476,9 +497,13 @@ def _compute_strava_power_curve(rider_id: str, activities: list, max_workers: in
     Streams are requested at full resolution (resolution=None) so long rides are not
     time-averaged before the peaks are read, and gaps are zero-filled rather than
     interpolated so a stop never contributes watts to a best effort.
+
+    Called with a single ride (the per-ride efforts store does that), a download that
+    failed for now raises `StreamUnavailable` instead of looking like a ride without power.
     """
     merged: dict = {}
     futures = {}
+    single = len(activities) == 1
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for act in activities:
             fut = executor.submit(
@@ -487,6 +512,7 @@ def _compute_strava_power_curve(rider_id: str, activities: list, max_workers: in
                 act["id"],
                 "time,watts",
                 None,
+                raise_if_unavailable=single,
             )
             futures[fut] = act["id"]
 
@@ -504,6 +530,8 @@ def _compute_strava_power_curve(rider_id: str, activities: list, max_workers: in
             for k, v in efforts.items():
                 if v > merged.get(k, 0):
                     merged[k] = v
+        except StreamUnavailable:
+            raise
         except Exception as exc:
             logger.warning(
                 "_compute_strava_power_curve: stream error for activity %s: %s",

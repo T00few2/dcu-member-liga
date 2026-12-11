@@ -27,6 +27,11 @@ describe('sprintProfileOccurrence', () => {
     it('falls back to lap when count missing', () => {
         expect(sprintProfileOccurrence({ count: 0, lap: 2 })).toBe(2);
     });
+
+    it('keeps an optional lead-in row off the first race-lap marker', () => {
+        expect(sprintProfileOccurrence({ count: 0, lap: 0 })).toBe(0);
+        expect(sprintProfileOccurrence({ count: 1, lap: 0 })).toBe(1);
+    });
 });
 
 describe('matchSprintProfileSegment', () => {

@@ -100,7 +100,7 @@ export interface CurrentLiveRace {
     };
 }
 
-export type DualRecordingStatus = 'passed' | 'failed' | 'missing_strava' | 'missing_activity' | 'error' | 'sw_only';
+export type DualRecordingStatus = 'passed' | 'failed' | 'missing_strava' | 'missing_activity' | 'error' | 'sw_only' | 'awaiting_file';
 export type PublicWeightVerificationStatus = 'pending' | 'submitted' | 'approved' | 'rejected' | 'revoked' | 'none';
 
 export interface DualRecordingVerification {
@@ -154,6 +154,9 @@ export interface ResultEntry {
     sprintDetails?: Record<string, number | string>;
     sprintData?: Record<string, SprintPerformance>;
     criticalP?: CriticalPower;
+    /** Official race-results average watts (finishers). */
+    avgWatts?: number;
+    powerType?: string;
     dualRecordingVerification?: DualRecordingVerification;
     declassified?: boolean;
     categoryTransfer?: boolean;
@@ -199,6 +202,8 @@ export interface Race {
     segmentType?: SegmentType;
     stageRaceId?: string;
     stageIndex?: number;
+    /** Present when the race belongs to a special event (does not count). */
+    special?: import('./admin').RaceSpecialMarker;
     manualDQs?: string[];
     manualDeclassifications?: string[];
     manualExclusions?: string[];

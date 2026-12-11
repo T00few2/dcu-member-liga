@@ -56,15 +56,41 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
 
 ## How it works
 
-- A rider writes in **#division-help** → the bot opens a thread and asks the backend. Unlinked riders get a link to
-  the app. Only the rider who asked gets answers in their thread; admins may answer there by hand.
-- With auto-reply **off** (default; switch on the admin page under *Division Agent*), the rider gets "an admin will
-  reply soon" and the draft appears in **#division-admin** with **Send / Edit / Reject**.
+- A user writes in **#division-help** → the bot opens a thread and asks the backend. Only the user who asked gets
+  answers in their thread; admins may answer there by hand (the bot never passes their text on as the rider's).
+- **League questions** (format, categories, points, verification, Code of Conduct, schedule, standings, results,
+  news, data policy) are answered **directly**, for linked and unlinked users alike. The bot only uses live
+  sources, so nothing is maintained twice:
+  - the site's generated `/llms.txt` (built from the league settings, stage races and news, plus the Code of
+    Conduct Google Doc), re-read every 10 minutes;
+  - the race schedule, standings and results in Firestore (no event secrets);
+  - published news posts and the current data policy.
+- **Personal questions** need Discord linked in the app (*Registrering → Forbindelser*): the rider's own
+  registration, verification, sign-ups and standing, and their division.
+- **Division answers** follow the auto-reply switch on the admin page (*Agent*, "Answer division questions
+  on Discord without approval", off by default): when off, the rider is told the bot is still in testing and an admin checks its answer first, and the draft
+  appears in **#division-admin** with **Send / Edit / Reject**.
 - A request to move division becomes an **appeal** post with **Approve / Edit / Reject** (and the transfer preview
   for riders who have raced). The rider is told the outcome in their thread.
+- **Questions the bot cannot answer** are never guessed: they appear in **#division-admin** (with a link to the
+  thread and a **Løst / Solved** button) and on the admin page under *Agent → Unanswered questions*.
+  Reply to the rider in the thread, then fix the gap at its source (league settings, a news post, the Code of
+  Conduct doc or the site text that feeds `/llms.txt`), so the bot can answer it next time.
 - Proposals made by the agent itself also appear in **#division-admin**. Deciding on the admin page instead updates
   the Discord post.
-- Riders may send 10 messages per hour.
+- **Talking with the agent in #division-admin**: an admin (with the admin role) mentions the bot, for example
+  `@DCU Liga hvorfor er Søren Hansen i Gold?`. The bot opens a thread and answers there; in that thread every
+  admin message gets an answer without a new mention (in other threads, mention the bot). The agent can:
+  - search riders by name (or Zwift ID); when several riders match it lists them and asks which one;
+  - explain why a rider is in their division (locked after racing, held by an admin, held from a predicted
+    vELO, automatic from vELO, or self-selected) with the numbers, and which division it would suggest and why;
+  - prepare a move on request ("flyt ham til Silver, han er skadet"): it posts a **Move requested by …** card in
+    the thread with **Approve / Edit / Reject**. Nothing changes until an admin presses **Approve**; for a rider
+    who has raced, approving makes the normal category transfer. An approved move is an admin placement (it
+    counts as "placed by hand"), and the agent never closes or replaces a requested move.
+  Non-admins in the admin channel are ignored, as is admin chatter that does not mention the bot.
+- Each Discord user may send 30 questions per day (Copenhagen time); after that the bot says to try again
+  tomorrow, and an admin can still answer by hand.
 
 ## Test checklist (test server)
 
@@ -72,3 +98,9 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
 2. Ask "Hvorfor er jeg i Gold?" and "Why am I in Gold?" → drafts in #division-admin → Send, Edit, Reject.
 3. Ask to move down with a reason → appeal post → Approve or Reject → outcome in the rider's thread.
 4. Turn auto-reply on → answers go out directly.
+5. Ask league questions without approval: "Hvornår er næste løb?", "Hvordan får man point?", "Hvad stod der i den
+   seneste nyhed?" (also from an account that has not linked Discord).
+6. In #division-admin: `@bot hvorfor er <rider> i <division>?`, then in the thread "hvad ville du foreslå?" and
+   "flyt <rider> til <division>" → a move card in the thread → Approve (or Reject) → the card shows the decision.
+7. Ask something the site does not cover (for example "Må jeg køre på mountainbike?") → it shows up in
+   #division-admin and under *Unanswered questions*; press **Løst / Solved**.

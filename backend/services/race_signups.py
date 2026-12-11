@@ -10,6 +10,13 @@ from typing import Any
 import pytz
 
 from extensions import db, get_zwift_service
+from services.results.special_races import (
+    DIVISION_RATING_LEAGUE,
+    DIVISION_RATING_VELO2,
+    race_uses_velo2,
+    velo2_category,
+)
+from services.special_divisions import SpecialDivisionContext
 
 import logging
 
@@ -234,8 +241,77 @@ def _batch_unregister(zwift_service, subgroup_id: str, public_ids: list[str]) ->
     return last_status, last_payload if isinstance(last_payload, dict) else {}
 
 
+NO_VELO2_ERROR = (
+    "Du har ingen vELO2-rating på ZwiftRacing.app endnu, så du kan ikke tilmelde dig dette løb."
+)
+
+
+def _refresh_velo2(user_data: dict[str, Any], user_doc_id: str) -> dict[str, Any]:
+    """Fetch one rider from ZwiftRacing and store the vELO2 fields. Never raises."""
+    zwift_id = str(user_data.get("zwiftId") or user_doc_id or "").strip()
+    if not zwift_id:
+        return user_data
+    try:
+        from extensions import zr_service
+        from services.zwiftracing import velo2_fields_from_payload
+
+        payload = zr_service.get_rider_data(zwift_id) or {}
+        if "velo" not in payload:
+            payload = payload.get("data") or payload
+        fields = velo2_fields_from_payload(payload)
+        if db and user_doc_id:
+            db.collection("users").document(str(user_doc_id)).set(
+                {"zwiftRacing": fields}, merge=True,
+            )
+        return {**user_data, "zwiftRacing": {**(user_data.get("zwiftRacing") or {}), **fields}}
+    except Exception as exc:
+        logger.warning("vELO2 refresh failed for %s: %s", zwift_id, exc)
+        return user_data
+
+
+def signup_category(
+    race_data: dict[str, Any],
+    user_data: dict[str, Any],
+    ctx: SpecialDivisionContext | None = None,
+) -> str:
+    """Division a rider races in for this race.
+
+    Special events with divisionRating == "velo2" use the event's division
+    grouping of vELO2 categories (A, B, …), or the higher division the rider
+    chose for the event. All other races use the effective league division.
+    Pass ``ctx`` to reuse one loaded event across a batch of riders.
+    """
+    if race_uses_velo2(race_data):
+        if ctx is None:
+            ctx = SpecialDivisionContext.for_race(db, race_data)
+        return ctx.division_for(user_data) or ""
+    return _routing()._resolve_effective_user_category(user_data.get("ligaCategory")) or ""
+
+
 def _write_signup(race_id: str, zwift_id: str, payload: dict[str, Any]) -> None:
     _signups_col(race_id).document(str(zwift_id)).set(payload, merge=True)
+
+
+def signup_division_rating(race_data: dict[str, Any]) -> str:
+    """Which rating the signup's ligaCategory was taken from: "velo2" or "league"."""
+    return DIVISION_RATING_VELO2 if race_uses_velo2(race_data) else DIVISION_RATING_LEAGUE
+
+
+def _refresh_signup_division(
+    race_id: str,
+    zwift_id: str,
+    stored: dict[str, Any] | None,
+    category: str,
+    race_data: dict[str, Any],
+) -> None:
+    """Write ligaCategory + divisionRating when a signup stays in its pen but they changed."""
+    rating = signup_division_rating(race_data)
+    stored = stored or {}
+    if not category:
+        return
+    if str(stored.get("ligaCategory") or "") == category and stored.get("divisionRating") == rating:
+        return
+    _write_signup(race_id, zwift_id, {"ligaCategory": category, "divisionRating": rating})
 
 
 def _register_one(
@@ -247,8 +323,11 @@ def _register_one(
     zwift_service,
     existing: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    races_mod = _routing()
-    user_category = races_mod._resolve_effective_user_category(user_data.get("ligaCategory"))
+    if race_uses_velo2(race_data) and not velo2_category(user_data):
+        user_data = _refresh_velo2(user_data, user_doc_id)
+        if not velo2_category(user_data):
+            raise SignupError(NO_VELO2_ERROR, 400)
+    user_category = signup_category(race_data, user_data)
     zwift_id = _zwift_id(user_data, user_doc_id)
     zwift_user_id = _zwift_user_id(user_data)
     name = str(user_data.get("name") or "").strip()
@@ -262,6 +341,7 @@ def _register_one(
         "name": name,
         "club": club,
         "ligaCategory": user_category,
+        "divisionRating": signup_division_rating(race_data),
         "signedUpAt": (existing or {}).get("signedUpAt") or now,
     }
 
@@ -299,6 +379,7 @@ def _register_one(
         raise SignupError(subgroup_error or "No event/subgroup configuration found for rider category", 400)
 
     if current_status == SIGNUP_REGISTERED and stored_sg and stored_sg == str(subgroup_id):
+        _refresh_signup_division(race_id, zwift_id, existing, user_category, race_data)
         return {
             "status": SIGNUP_REGISTERED,
             "message": "Allerede tilmeldt.",
@@ -510,6 +591,42 @@ def _has_pending_or_failed(race_id: str) -> bool:
     return False
 
 
+def _refresh_divisions_without_event(race_id: str, race_data: dict[str, Any]) -> int | None:
+    """Re-take the division of open signups on a race that has no Zwift event yet.
+
+    A signup made before the race was attached to a special event (or before the
+    divisions were regrouped) keeps the division it was taken under. Nothing can be
+    registered on Zwift yet, so only ligaCategory/divisionRating are rewritten.
+
+    Registered signups are left alone: their division records the Zwift pen they are in,
+    which results score them by. They can only move once the race has event IDs again.
+    Returns how many signups changed, or None when the race has no pending/failed signups.
+    """
+    docs = [
+        d for d in _signups_col(race_id).stream()
+        if str((d.to_dict() or {}).get("status") or "") in {SIGNUP_PENDING, SIGNUP_FAILED}
+    ]
+    if not docs:
+        return None
+    ctx = SpecialDivisionContext.for_race(db, race_data) if race_uses_velo2(race_data) else None
+    rating = signup_division_rating(race_data)
+    updated = 0
+    for doc in docs:
+        data = doc.to_dict() or {}
+        zwift_id = str(data.get("zwiftId") or doc.id)
+        udoc = db.collection("users").document(zwift_id).get()
+        if not getattr(udoc, "exists", False):
+            continue
+        category = signup_category(race_data, udoc.to_dict() or {}, ctx)
+        if not category:
+            continue
+        if str(data.get("ligaCategory") or "") == category and data.get("divisionRating") == rating:
+            continue
+        _write_signup(race_id, zwift_id, {"ligaCategory": category, "divisionRating": rating})
+        updated += 1
+    return updated
+
+
 def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[str, Any]:
     """Register pending/failed (and optionally re-route registered) riders on Zwift."""
     if not db:
@@ -519,10 +636,20 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         raise SignupError("Race not found", 404)
     race_data = race_doc.to_dict() or {}
     if not race_has_event_id(race_data):
-        raise SignupError("No Zwift event configured for this race", 400)
+        updated = _refresh_divisions_without_event(race_id, race_data)
+        if updated is None:
+            raise SignupError("No Zwift event configured for this race", 400)
+        return {
+            "registered": 0,
+            "failed": 0,
+            "skipped": 0,
+            "moved": 0,
+            "errors": [],
+            "noZwiftEvent": True,
+            "divisionsUpdated": updated,
+        }
 
     zwift_service = get_zwift_service()
-    races_mod = _routing()
 
     registered = 0
     failed = 0
@@ -539,6 +666,8 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             "moved": 0,
             "errors": [],
         }
+
+    special_ctx = SpecialDivisionContext.for_race(db, race_data) if race_uses_velo2(race_data) else None
 
     user_ids = [str((d.to_dict() or {}).get("zwiftId") or d.id) for d in signup_docs]
     users_by_id: dict[str, dict[str, Any]] = {}
@@ -557,7 +686,13 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         status = str(data.get("status") or "")
         stored_sg = str(data.get("subgroupId") or "").strip()
         public_id = str(data.get("zwiftUserId") or _zwift_user_id(user_data) or "").strip()
-        category = races_mod._resolve_effective_user_category(user_data.get("ligaCategory")) if user_data else str(data.get("ligaCategory") or "")
+        category = (
+            signup_category(race_data, user_data, special_ctx) if user_data
+            else str(data.get("ligaCategory") or "")
+        )
+        # Without the rider's profile the stored division is reused as is, so it keeps the
+        # rating it was taken under; only a freshly computed division gets the race's rating.
+        division_rating = signup_division_rating(race_data) if user_data else data.get("divisionRating")
 
         if status == SIGNUP_REGISTERED and not include_reroutes:
             skipped += 1
@@ -605,6 +740,9 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             continue
 
         if status == SIGNUP_REGISTERED and stored_sg == str(subgroup_id):
+            # Already in the right pen; still record the division it was taken under.
+            if user_data:
+                _refresh_signup_division(race_id, zwift_id, data, category, race_data)
             skipped += 1
             continue
 
@@ -612,6 +750,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             "data": data,
             "event_id": str(event_id or ""),
             "category": category,
+            "division_rating": division_rating,
             "user_data": user_data,
         }
         if status == SIGNUP_REGISTERED and stored_sg and stored_sg != str(subgroup_id):
@@ -708,6 +847,7 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
                     "subgroupId": new_sg,
                     "eventId": meta["event_id"],
                     "ligaCategory": meta["category"],
+                    "divisionRating": meta["division_rating"],
                     "zwiftRegisteredAt": now,
                     "zwiftId": zwift_id,
                     "raceId": str(race_id),
@@ -793,6 +933,95 @@ def category_change_message(category: str, summary: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def _reroute_signup(
+    *,
+    zwift_id: str,
+    race_id: str,
+    race_data: dict[str, Any],
+    data: dict[str, Any],
+    status: str,
+    category: str,
+    service: Any,
+    now: datetime | None,
+    summary: dict[str, list[dict[str, Any]]],
+) -> None:
+    """Move one open signup to the pen for ``category``; record the outcome in ``summary``."""
+    race_name = str(race_data.get("name") or race_id)
+    entry = {"raceId": race_id, "raceName": race_name}
+    if is_race_past(race_data, now):
+        summary["kept"].append({**entry, "reason": "started"})
+        return
+
+    current_sg = str(data.get("subgroupId") or "").strip()
+    public_id = str(data.get("zwiftUserId") or "").strip()
+    if status == SIGNUP_REGISTERED and service is None:
+        summary["failed"].append({**entry, "reason": "Zwift er ikke tilgængelig"})
+        return
+
+    try:
+        subgroup_id, event_id, error = resolve_target(race_data, category, service)
+    except Exception as exc:
+        logger.warning("Could not resolve pen for %s on %s: %s", zwift_id, race_id, exc)
+        if status == SIGNUP_REGISTERED:
+            summary["failed"].append({**entry, "reason": str(exc)})
+            return
+        subgroup_id, event_id, error = None, None, str(exc)
+
+    target_sg = str(subgroup_id or "").strip()
+    if status == SIGNUP_REGISTERED and target_sg and target_sg != current_sg:
+        if not public_id:
+            summary["failed"].append({**entry, "reason": "Mangler Zwift-bruger"})
+            return
+        status_code, payload = _batch_register(service, target_sg, [public_id])
+        if status_code != 200:
+            reason = _extract_zwift_message(payload) or f"Zwift signup failed ({status_code})"
+            summary["failed"].append({**entry, "reason": reason})
+            return
+        warning = ""
+        if current_sg:
+            old_code, old_payload = _batch_unregister(service, current_sg, [public_id])
+            if old_code != 200:
+                warning = _extract_zwift_message(old_payload) or f"Zwift unregister failed ({old_code})"
+                logger.warning(
+                    "Moved %s onto %s but old pen %s stayed: %s",
+                    zwift_id,
+                    target_sg,
+                    current_sg,
+                    warning,
+                )
+        _write_signup(
+            race_id,
+            str(zwift_id),
+            {
+                "ligaCategory": category,
+                "divisionRating": signup_division_rating(race_data),
+                "subgroupId": target_sg,
+                "eventId": str(event_id or data.get("eventId") or ""),
+                "status": SIGNUP_REGISTERED,
+                "lastError": warning,
+                "zwiftRegisteredAt": _iso_now(),
+            },
+        )
+        summary["moved"].append({**entry, "penChanged": True, "subgroupId": target_sg})
+        return
+
+    if status == SIGNUP_REGISTERED and current_sg and not target_sg:
+        summary["failed"].append({**entry, "reason": error or "Kunne ikke finde Zwift-starten"})
+        return
+
+    pen_changed = bool(target_sg and current_sg and target_sg != current_sg and status == SIGNUP_REGISTERED)
+    update: dict[str, Any] = {
+        "ligaCategory": category,
+        "divisionRating": signup_division_rating(race_data),
+    }
+    if target_sg:
+        update["subgroupId"] = target_sg
+    if event_id:
+        update["eventId"] = str(event_id)
+    _write_signup(race_id, str(zwift_id), update)
+    summary["moved"].append({**entry, "penChanged": pen_changed, "subgroupId": target_sg or current_sg})
+
+
 def reroute_open_signups(
     zwift_id: str,
     category: str,
@@ -838,75 +1067,79 @@ def reroute_open_signups(
         if not getattr(race_doc, "exists", False):
             continue
         race_data = race_doc.to_dict() or {}
-        race_name = str(race_data.get("name") or race_id)
-        entry = {"raceId": race_id, "raceName": race_name}
-        if is_race_past(race_data, now):
-            summary["kept"].append({**entry, "reason": "started"})
+        if race_uses_velo2(race_data):
+            # vELO2 races do not follow the league division.
             continue
+        _reroute_signup(
+            zwift_id=str(zwift_id),
+            race_id=race_id,
+            race_data=race_data,
+            data=data,
+            status=status,
+            category=category,
+            service=service,
+            now=now,
+            summary=summary,
+        )
 
-        current_sg = str(data.get("subgroupId") or "").strip()
-        public_id = str(data.get("zwiftUserId") or "").strip()
-        if status == SIGNUP_REGISTERED and service is None:
-            summary["failed"].append({**entry, "reason": "Zwift er ikke tilgængelig"})
-            continue
+    return summary
 
+
+def reroute_special_signups(
+    zwift_id: str,
+    user_data: dict[str, Any],
+    event_id: str,
+    *,
+    zwift_service: Any | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Move this rider's open signups in a vELO2 special event to their current division.
+
+    Used after the rider (or an admin) changes their division choice. Races that
+    have started keep their pen.
+    """
+    from services.special_divisions import event_races
+
+    summary: dict[str, list[dict[str, Any]]] = {"moved": [], "kept": [], "failed": []}
+    if not db or not str(zwift_id or "").strip() or not event_id:
+        return summary
+
+    service = zwift_service
+    if service is None:
         try:
-            subgroup_id, event_id, error = resolve_target(race_data, category, service)
+            service = get_zwift_service()
         except Exception as exc:
-            logger.warning("Could not resolve pen for %s on %s: %s", zwift_id, race_id, exc)
-            if status == SIGNUP_REGISTERED:
-                summary["failed"].append({**entry, "reason": str(exc)})
-                continue
-            subgroup_id, event_id, error = None, None, str(exc)
+            logger.warning("Zwift unavailable for special reroute: %s", exc)
+            service = None
 
-        target_sg = str(subgroup_id or "").strip()
-        if status == SIGNUP_REGISTERED and target_sg and target_sg != current_sg:
-            if not public_id:
-                summary["failed"].append({**entry, "reason": "Mangler Zwift-bruger"})
-                continue
-            status_code, payload = _batch_register(service, target_sg, [public_id])
-            if status_code != 200:
-                reason = _extract_zwift_message(payload) or f"Zwift signup failed ({status_code})"
-                summary["failed"].append({**entry, "reason": reason})
-                continue
-            warning = ""
-            if current_sg:
-                old_code, old_payload = _batch_unregister(service, current_sg, [public_id])
-                if old_code != 200:
-                    warning = _extract_zwift_message(old_payload) or f"Zwift unregister failed ({old_code})"
-                    logger.warning(
-                        "Moved %s onto %s but old pen %s stayed: %s",
-                        zwift_id,
-                        target_sg,
-                        current_sg,
-                        warning,
-                    )
-            _write_signup(
-                race_id,
-                str(zwift_id),
-                {
-                    "ligaCategory": category,
-                    "subgroupId": target_sg,
-                    "eventId": str(event_id or data.get("eventId") or ""),
-                    "status": SIGNUP_REGISTERED,
-                    "lastError": warning,
-                    "zwiftRegisteredAt": _iso_now(),
-                },
-            )
-            summary["moved"].append({**entry, "penChanged": True, "subgroupId": target_sg})
+    for race in event_races(db, event_id):
+        race_id = str(race.get("id") or "")
+        if not race_uses_velo2(race):
             continue
-
-        if status == SIGNUP_REGISTERED and current_sg and not target_sg:
-            summary["failed"].append({**entry, "reason": error or "Kunne ikke finde Zwift-starten"})
+        doc = _signups_col(race_id).document(str(zwift_id)).get()
+        if not getattr(doc, "exists", False):
             continue
-
-        pen_changed = bool(target_sg and current_sg and target_sg != current_sg and status == SIGNUP_REGISTERED)
-        update: dict[str, Any] = {"ligaCategory": category}
-        if target_sg:
-            update["subgroupId"] = target_sg
-        if event_id:
-            update["eventId"] = str(event_id)
-        _write_signup(race_id, str(zwift_id), update)
-        summary["moved"].append({**entry, "penChanged": pen_changed, "subgroupId": target_sg or current_sg})
-
+        data = doc.to_dict() or {}
+        status = str(data.get("status") or "")
+        if status not in {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}:
+            continue
+        category = signup_category(race, user_data)
+        if not category:
+            summary["failed"].append({
+                "raceId": race_id,
+                "raceName": str(race.get("name") or race_id),
+                "reason": NO_VELO2_ERROR,
+            })
+            continue
+        _reroute_signup(
+            zwift_id=str(zwift_id),
+            race_id=race_id,
+            race_data=race,
+            data=data,
+            status=status,
+            category=category,
+            service=service,
+            now=now,
+            summary=summary,
+        )
     return summary

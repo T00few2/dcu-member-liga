@@ -6,8 +6,8 @@ import { API_URL } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { sortCategoriesByRank } from '@/lib/categories';
 import { categoryRankOrder } from '@/lib/ligaCategories';
-import { useLeagueSettingsQuery } from '@/hooks/queries';
-import { getConfiguredSprintsForCategory, resolveSprintColumns } from '@/lib/sprintColumns';
+import { useLeagueSettingsQuery, useRideStatsQuery } from '@/hooks/queries';
+import { getConfiguredSprintsForCategory, resolveSprintColumns, sprintResultLabel } from '@/lib/sprintColumns';
 import type {
     Race,
     ResultEntry,
@@ -184,6 +184,10 @@ export default function HistorikPage() {
         : selectedCategory;
 
     const raceResults: ResultEntry[] = selectedRace?.results?.[displayRaceCategory] || [];
+    const rideStatsQuery = useRideStatsQuery(
+        selectedArchiveId && selectedRaceId && activeTab === 'results' ? selectedRaceId : null,
+        { archiveId: selectedArchiveId || null },
+    );
     const leaguePointsByZwiftId = useMemo(() => {
         const map = new Map<string, number>();
         if (!selectedRaceId) return map;
@@ -258,11 +262,11 @@ export default function HistorikPage() {
         const sourceSprints = getConfiguredSprintsForCategory(selectedRace, displayRaceCategory);
         if (sourceSprints.length === 0) return key.replace(/_/g, ' ');
         const sprint = sourceSprints.find(s => s.key === key || `${s.id}_${s.count}` === key || s.id === key);
-        if (sprint) return `${sprint.name} #${sprint.count}`;
+        if (sprint) return sprintResultLabel(sprint);
         const parts = key.split('_');
         if (parts.length >= 2) {
             const match = sourceSprints.find(s => s.id == parts[0] && s.count == parseInt(parts[1]));
-            if (match) return `${match.name} #${match.count}`;
+            if (match) return sprintResultLabel(match);
         }
         return key.replace(/_/g, ' ');
     };
@@ -346,6 +350,7 @@ export default function HistorikPage() {
                             drVerifications={archiveDrQuery.data ?? new Map()}
                             weightVerifications={archiveWeightQuery.data ?? new Map()}
                             user={user}
+                            rideStats={rideStatsQuery.data?.categories?.[displayRaceCategory] ?? null}
                             drVerificationsApiBase={
                                 selectedArchiveId && selectedRaceId
                                     ? `/archives/${selectedArchiveId}/races/${selectedRaceId}`

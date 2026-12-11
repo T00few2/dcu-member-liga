@@ -313,3 +313,76 @@ class TestEdgeCases:
         assert by_id['1']['sprintDetails']['seg1_1'] == SPRINT_POINTS[1]
         assert by_id['2']['sprintData']['seg1_1']['rank'] == 1
         assert by_id['1']['sprintData']['seg1_1']['rank'] == 2
+
+    def test_leadin_crossing_is_not_the_first_sprint(self, scorer):
+        """Duchy Estate: Zwift records the banner once on the lead-in, then once per lap."""
+        riders = [
+            make_rider(1, finish_time=3600000),
+            make_rider(2, finish_time=0),  # only reached the lead-in banner
+        ]
+        sprints = [
+            {'id': '5355517195', 'count': 1, 'lap': 1, 'key': '5355517195_1', 'name': 'Yorkshire Sprint'},
+            {'id': '5355517195', 'count': 2, 'lap': 2, 'key': '5355517195_2', 'name': 'Yorkshire Sprint'},
+        ]
+        segment_efforts = {
+            '5355517195': [
+                {'athleteId': '1', 'elapsed': 22000, 'worldTime': 100, 'avgPower': 300},  # lead-in
+                {'athleteId': '2', 'elapsed': 24000, 'worldTime': 110, 'avgPower': 200},  # lead-in only
+                {'athleteId': '1', 'elapsed': 17000, 'worldTime': 400, 'avgPower': 500},  # lap 1
+                {'athleteId': '1', 'elapsed': 18000, 'worldTime': 700, 'avgPower': 480},  # lap 2
+            ]
+        }
+        config = make_config(sprints=sprints)
+        config['leadinSegmentIds'] = ['5355517195']
+        result = scorer.calculate_results(
+            riders,
+            config,
+            segment_efforts_map=segment_efforts,
+            allow_dnf_sprint_points=True,
+        )
+        by_id = {r['zwiftId']: r for r in result}
+
+        assert by_id['1']['sprintData']['5355517195_1']['worldTime'] == 400
+        assert by_id['1']['sprintData']['5355517195_2']['worldTime'] == 700
+        assert by_id['2']['sprintData'] == {}
+        assert by_id['2']['sprintPoints'] == 0
+
+    def test_explicit_lap_zero_keeps_the_leadin_crossing(self, scorer):
+        riders = [make_rider(1, finish_time=3600000)]
+        sprints = [
+            {'id': '5355517195', 'count': 1, 'lap': 0, 'key': '5355517195_1', 'name': 'Yorkshire Sprint'},
+        ]
+        segment_efforts = {
+            '5355517195': [
+                {'athleteId': '1', 'elapsed': 22000, 'worldTime': 100, 'avgPower': 300},
+                {'athleteId': '1', 'elapsed': 17000, 'worldTime': 400, 'avgPower': 500},
+            ]
+        }
+        config = make_config(sprints=sprints)
+        config['leadinSegmentIds'] = ['5355517195']
+        result = scorer.calculate_results(riders, config, segment_efforts_map=segment_efforts)
+        by_id = {r['zwiftId']: r for r in result}
+        assert by_id['1']['sprintData']['5355517195_1']['worldTime'] == 100
+
+    def test_optional_leadin_row_scores_the_peeled_crossing(self, scorer):
+        """Count 0 is the lead-in checkbox. Counts 1 and 2 stay the race laps."""
+        riders = [make_rider(1, finish_time=3600000)]
+        sprints = [
+            {'id': '5355517195', 'count': 0, 'lap': 0, 'key': '5355517195_0', 'name': 'Yorkshire Sprint'},
+            {'id': '5355517195', 'count': 1, 'lap': 1, 'key': '5355517195_1', 'name': 'Yorkshire Sprint'},
+            {'id': '5355517195', 'count': 2, 'lap': 2, 'key': '5355517195_2', 'name': 'Yorkshire Sprint'},
+        ]
+        segment_efforts = {
+            '5355517195': [
+                {'athleteId': '1', 'elapsed': 22000, 'worldTime': 100, 'avgPower': 300},
+                {'athleteId': '1', 'elapsed': 17000, 'worldTime': 400, 'avgPower': 500},
+                {'athleteId': '1', 'elapsed': 18000, 'worldTime': 700, 'avgPower': 480},
+            ]
+        }
+        config = make_config(sprints=sprints)
+        config['leadinSegmentIds'] = ['5355517195']
+        result = scorer.calculate_results(riders, config, segment_efforts_map=segment_efforts)
+        data = result[0]['sprintData']
+        assert data['5355517195_0']['worldTime'] == 100
+        assert data['5355517195_1']['worldTime'] == 400
+        assert data['5355517195_2']['worldTime'] == 700

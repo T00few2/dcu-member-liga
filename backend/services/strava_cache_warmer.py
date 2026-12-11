@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from services import predictor_tuning as pt
 from services import velo_predictor as vp
+from services import strava_efforts
 from services import strava_rate
 from services.strava_power_curve import StravaBudgetExceeded, cached_reader, get_strava_power_curve
 
@@ -42,6 +43,9 @@ REFRESH_AFTER_DAYS = 7
 # A rider whose Strava has no power rides gets an empty curve. Count it as "no
 # power data" (not cached, not usable for tuning) and retry only after a week.
 RETRY_EMPTY_AFTER_DAYS = 7
+# The history is "long enough" when it reaches within this many days of what is asked for
+# (the asked-for start moves one day further back every day).
+HISTORY_SLACK_DAYS = 14
 
 
 def _is_fresh(entry: dict | None, now: datetime, max_age_days: int) -> bool:
@@ -60,8 +64,18 @@ def _is_fresh(entry: dict | None, now: datetime, max_age_days: int) -> bool:
 
 
 def _complete(entry: dict) -> bool:
-    """Split into indoor/outdoor, and every tuning window written by the same fetch."""
-    return bool(entry.get("split")) and set(vp.STRAVA_WINDOWS) <= set(entry.get("windows") or ())
+    """Split into indoor/outdoor, written with per-ride efforts and race tags (`version`),
+    and every tuning window written by the same fetch."""
+    return (bool(entry.get("split")) and int(entry.get("version") or 0) >= strava_efforts.VERSION
+            and set(vp.STRAVA_WINDOWS) <= set(entry.get("windows") or ()))
+
+
+def _empty_without_history(entry: dict) -> bool:
+    """An empty curve written before per-ride efforts were stored. The rider has no stored
+    ride history, so league races keep counting the rider as "waiting for Strava history"
+    until the weekly retry. One fetch (the activity list only, there are no rides to
+    download) settles it."""
+    return int(entry.get("version") or 0) < strava_efforts.VERSION
 
 
 def eligible_riders(participants: list[dict], min_rides: int) -> list[dict]:
@@ -79,6 +93,8 @@ def cache_status(
     min_rides: int,
     days: int,
     max_age_days: int = REFRESH_AFTER_DAYS,
+    history_days: int | None = None,
+    league_ids: set[str] | None = None,
 ) -> dict:
     """Counts plus the riders still missing a usable curve (never-cached first, stale last).
 
@@ -103,6 +119,8 @@ def cache_status(
                 missing.append((2, p))
         elif entry and not has_power and _is_fresh(entry, now, RETRY_EMPTY_AFTER_DAYS):
             no_power += 1
+            if _empty_without_history(entry):
+                missing.append((2, p))
         else:
             # 0 = never cached, 1 = stale or empty curve due for a retry (2 = incomplete, above)
             missing.append((0 if entry is None else 1, p))
@@ -114,16 +132,39 @@ def cache_status(
     eligible_ids = {p["userDocId"] for p in eligible}
     others = [p for p in participants
               if p.get("hasStrava") and p.get("userDocId") and p["userDocId"] not in eligible_ids]
-    others_cached = 0
+    others_cached = others_no_power = 0
     for p in others:
         entry = read_curve(p["userDocId"], days)
         has_power = bool(entry and entry.get("curve"))
         if has_power and _complete(entry) and _is_fresh(entry, now, max_age_days):
             others_cached += 1
         elif entry and not has_power and _is_fresh(entry, now, RETRY_EMPTY_AFTER_DAYS):
-            pass  # no power rides; retried after a week
+            # No power rides; retried after a week (once right away if it has no stored history).
+            others_no_power += 1
+            if _empty_without_history(entry):
+                missing.append((4, p))
         else:
             missing.append((3 if entry is None else 4, p))
+
+    # Last of all: riders whose curve is fine but whose stored ride history does not reach
+    # back to the season's first race yet (5). One fetch per rider fills it.
+    if history_days:
+        listed = {p["userDocId"] for _, p in missing}
+        needed_from = now - timedelta(days=history_days - HISTORY_SLACK_DAYS)
+        for p in eligible + others:
+            entry = read_curve(p["userDocId"], days)
+            if p["userDocId"] in listed or not (entry and entry.get("curve")):
+                continue
+            reached = strava_efforts.parse_iso(entry.get("historyFrom"))
+            if reached is None or reached > needed_from:
+                missing.append((5, p))
+
+    # First of all (-1): riders who have ridden a league race but have no reliable vELO.
+    # Their league results are the only ground truth for the riders the predictor is for,
+    # and they only count once their Strava history reaches back before those races.
+    if league_ids:
+        missing = [(-1 if str(p.get("zwiftId")) in league_ids and p["userDocId"] not in eligible_ids else rank, p)
+                   for rank, p in missing]
 
     missing.sort(key=lambda m: m[0])
     return {
@@ -133,6 +174,13 @@ def cache_status(
         "noPowerData": no_power,
         "others": len(others),
         "othersCached": others_cached,
+        "othersNoPower": others_no_power,
+        # Riders queued for a fetch, per group (a rider with a usable curve can be queued
+        # too: weekly refresh, or ride history that does not reach back far enough yet).
+        "toFetchEligible": sum(1 for _, p in missing if p["userDocId"] in eligible_ids),
+        "toFetchOthers": sum(1 for _, p in missing if p["userDocId"] not in eligible_ids),
+        "missingIds": {p["userDocId"] for _, p in missing},
+        "noStrava": sum(1 for p in participants if not p.get("hasStrava")),
         "uncounted": uncounted,
         "eligibleIds": eligible_ids,
         "missing": [p for _, p in missing],
@@ -201,14 +249,23 @@ def warm(
     compute_curve: Callable[[str, list], dict],
     limit: int = WARM_BATCH,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    history_days: int | None = None,
+    league_ids: set[str] | None = None,
 ) -> dict:
-    """Run one warm-up unless another is already running (then `busy` is true)."""
+    """Run one warm-up unless another is already running (then `busy` is true).
+
+    With `history_days`, each rider's ride list (and stored per-ride efforts) reaches that
+    far back, so curves can be rebuilt for past league races. Rides already stored are
+    not downloaded again. `league_ids` (Zwift IDs of riders with a league result) puts
+    those of them without a reliable vELO first."""
     owner = uuid.uuid4().hex
     if not _acquire_lock(db, owner, now()):
         return {"days": days, "busy": True, "warmed": [], "failed": [], "rateLimited": False}
     try:
         return {**_warm(db, strava_service, participants, min_rides=min_rides, days=days,
-                        compute_curve=compute_curve, limit=limit, now=now), "busy": False}
+                        compute_curve=compute_curve, limit=limit, now=now, history_days=history_days,
+                        league_ids=league_ids),
+                "busy": False}
     finally:
         _release_lock(db, owner)
 
@@ -223,13 +280,16 @@ def _warm(
     compute_curve: Callable[[str, list], dict],
     limit: int = WARM_BATCH,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    history_days: int | None = None,
+    league_ids: set[str] | None = None,
 ) -> dict:
     """Fetch Strava curves for up to `limit` eligible riders without a fresh cached curve.
 
     Stops early when the next rider would take Strava usage above `BUDGET_FRACTION` of
     either the 15-minute or the daily read limit (`rateLimited` is then true).
     """
-    status = cache_status(db, participants, min_rides=min_rides, days=days)
+    status = cache_status(db, participants, min_rides=min_rides, days=days, history_days=history_days,
+                          league_ids=league_ids)
     try:
         stored = strava_rate.load(db)
     except Exception:
@@ -238,6 +298,7 @@ def _warm(
     new_cached = new_empty = 0
     eligible_cached = eligible_empty = others_cached = 0
     rate_limited = False
+    failed_downloads = 0
 
     def usage() -> dict:
         # Re-read the shared counters: each curve fetch adds its requests to them (and
@@ -264,8 +325,10 @@ def _warm(
             entry = get_strava_power_curve(
                 db, strava_service, p["userDocId"], days, compute_curve=compute_curve, refresh=True,
                 budget=lambda n, b=before15: fits(n, window_used_before=b), also_days=vp.STRAVA_WINDOWS,
+                history_days=history_days,
             )
             warmed.append({"zwiftId": str(p.get("zwiftId")), "activityCount": entry["activityCount"]})
+            failed_downloads += int(entry.get("failedDownloads") or 0)
             if entry.get("curve"):
                 new_cached += 1
             else:
@@ -277,6 +340,11 @@ def _warm(
                     eligible_empty += 1
             elif p["userDocId"] not in status["eligibleIds"] and entry.get("curve"):
                 others_cached += 1
+            if entry.get("failedDownloads"):
+                # Strava refused ride downloads (or had errors): stop instead of asking for
+                # more. The rides that failed are fetched again in a later run.
+                rate_limited = True
+                break
         except StravaBudgetExceeded as exc:
             rate_limited = True
             if exc.streams + LIST_REQUESTS > strava_rate.share15(usage(), BUDGET_FRACTION):
@@ -300,6 +368,7 @@ def _warm(
             "warmed": new_cached,
             "noPowerData": new_empty,
             "failed": len(failed),
+            "failedDownloads": failed_downloads,
             "rateLimited": rate_limited,
         })
     except Exception as exc:

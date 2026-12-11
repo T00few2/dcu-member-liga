@@ -1,6 +1,8 @@
 """Admin-channel embeds for proposals and reply drafts."""
 from __future__ import annotations
 
+import re
+
 import discord
 
 PENDING_COLOUR = discord.Colour.gold()
@@ -20,7 +22,9 @@ FLAG_TEXT = {
 STATUS_TEXT = {
     "approved": "✅ Approved", "edited": "✏️ Edited", "rejected": "❌ Rejected",
     "superseded": "↪️ Superseded by a newer proposal", "sent": "✅ Sent", "pending": "Pending",
+    "resolved": "✅ Solved",
 }
+UNANSWERED_COLOUR = discord.Colour.orange()
 
 
 def _cut(text: str | None, n: int) -> str:
@@ -28,15 +32,44 @@ def _cut(text: str | None, n: int) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
+def md_safe(name: str | None) -> str:
+    """Division names like "6. Division" would start a numbered list in Discord markdown."""
+    return re.sub(r"^(\d+)\.", r"\1\\.", str(name or ""))
+
+
+def placement_text(r: dict) -> str:
+    if r.get("locked"):
+        text = "🔒 Locked after racing (only a category transfer moves the rider)"
+    elif r.get("assignedFrom") == "admin":
+        text = f"✋ Placed by hand by an admin ({md_safe(r.get('holdCategory'))})"
+    elif r.get("assignedFrom") == "predicted":
+        text = f"Held from a predicted vELO ({md_safe(r.get('holdCategory'))})"
+    elif r.get("assignedFrom"):
+        text = f"Held manually ({md_safe(r.get('holdCategory'))}, {r['assignedFrom']})"
+    else:
+        text = "Assigned automatically from vELO"
+    if r.get("selfSelected") and not r.get("locked"):
+        text += f" · self-selected {md_safe(r['selfSelected'])}"
+    return text
+
+
 def proposal_embed(p: dict) -> discord.Embed:
     appeal = p.get("origin") == "appeal"
-    title = ("Appeal" if appeal else "Division proposal") + f": {p.get('name') or p.get('zwiftId')}"
-    lines = [f"**{p.get('currentCategory') or 'No division'} → {p.get('proposedCategory') or 'needs a manual look'}**"]
+    requested = p.get("origin") == "admin"
+    kind = ("Appeal" if appeal else f"Move requested by {p.get('requestedBy') or 'an admin'}" if requested
+            else "Division proposal")
+    title = f"{kind}: {p.get('name') or p.get('zwiftId')}"
+    lines = [f"**{md_safe(p.get('currentCategory')) or 'No division'} → "
+             f"{md_safe(p.get('proposedCategory')) or 'needs a manual look'}**"]
+    rider = p.get("rider")
+    if rider:
+        lines.append(f"vELO {rider.get('velo') or '—'} · max30 {rider.get('max30') or '—'}")
+        lines.append(placement_text(rider))
     if p.get("predictedVelo") is not None:
         lines.append(f"Predicted vELO {p['predictedVelo']} from {p.get('source')}"
                      + (f" · {p['confidence']} confidence" if p.get("confidence") else ""))
     if p.get("suggestedCategory") and p.get("suggestedCategory") != p.get("proposedCategory"):
-        lines.append(f"The predictor suggests {p['suggestedCategory']}.")
+        lines.append(f"The predictor suggests {md_safe(p['suggestedCategory'])}.")
     rides = p.get("stravaRides") or {}
     if rides.get("activityCount") is not None:
         split = (f" ({rides.get('indoorCount')} indoor, {rides.get('outdoorCount')} outdoor)"
@@ -49,7 +82,8 @@ def proposal_embed(p: dict) -> discord.Embed:
         embed.add_field(name=f"Rider asks{asked}", value=_cut(p.get("riderStatement") or "—", 1000), inline=False)
     if p.get("divisions"):
         # Read back by Edit, so the division names are known after a restart too.
-        embed.add_field(name=DIVISIONS_FIELD, value=_cut(", ".join(p["divisions"]), 1000), inline=False)
+        embed.add_field(name=DIVISIONS_FIELD, value=_cut(", ".join(md_safe(d) for d in p["divisions"]), 1000),
+                        inline=False)
     if p.get("flags"):
         embed.add_field(name="Flags", value=_cut(", ".join(FLAG_TEXT.get(f, f) for f in p["flags"]), 1000),
                         inline=False)
@@ -76,6 +110,24 @@ def draft_embed(d: dict) -> discord.Embed:
         embed.add_field(name="Appeal", value="An appeal was filed with this message (see its own post).",
                         inline=False)
     embed.set_footer(text=f"Thread {d.get('threadId')} · draft {d.get('id')}")
+    return embed
+
+
+def thread_url(guild_id: int | str | None, thread_id: int | str | None) -> str | None:
+    return f"https://discord.com/channels/{guild_id}/{thread_id}" if guild_id and thread_id else None
+
+
+def unanswered_embed(u: dict, guild_id: int | str | None = None) -> discord.Embed:
+    """A question the help bot could not answer: reply in the thread, then fix the gap at its source."""
+    embed = discord.Embed(title="Unanswered question", description=_cut(u.get("question") or "—", DRAFT_MAX),
+                          colour=UNANSWERED_COLOUR)
+    if u.get("missing"):
+        embed.add_field(name="Missing", value=_cut(u["missing"], 1000), inline=False)
+    url = thread_url(u.get("guildId") or guild_id, u.get("threadId"))
+    if url:
+        embed.add_field(name="Thread", value=f"[Open the rider's thread]({url})", inline=False)
+    embed.set_footer(text=f"Reply in the thread, then fix the source (settings, news, Code of Conduct, site text) "
+                          f"· {u.get('id')}")
     return embed
 
 

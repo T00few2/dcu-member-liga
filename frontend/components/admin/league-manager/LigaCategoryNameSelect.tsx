@@ -1,5 +1,7 @@
 'use client';
 
+/** Category picker for the race form. `options` already depends on the race:
+ *  league divisions normally, A–J for races in a vELO2 special event (see RacesTab). */
 interface LigaCategoryNameSelectProps {
   value: string;
   onChange: (value: string) => void;
@@ -32,6 +34,7 @@ export default function LigaCategoryNameSelect({
       {options.map((name) => (
         <option key={name} value={name}>{name}</option>
       ))}
+      {/* Keep a saved value that is no longer offered (e.g. after switching special event). */}
       {value && !options.includes(value) && (
         <option value={value}>{value}</option>
       )}

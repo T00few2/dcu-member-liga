@@ -1,4 +1,4 @@
-"""Claude reviews the evidence and writes the rationale (English) and rider text (Danish).
+"""Claude reviews the evidence and writes the admin rationale and the rider text, both in Danish.
 
 The numbers come from the shared predictor and the division suggestion from
 `decide.suggest`; Claude judges data quality, may pick a neighbouring division with a
@@ -23,14 +23,27 @@ Strava holds indoor rides (Zwift, trainer) and outdoor rides. Outdoor efforts ar
 the same rider manages indoors, so the league scales outdoor efforts down by a learned correction and
 uses, per duration, the stronger of the indoor best and the corrected outdoor best (`strava.bestFrom`,
 `strava.indoorCount`, `strava.outdoorCount`). A prediction resting mainly on outdoor efforts is less
-certain for indoor racing; say so when it matters.
+certain for indoor racing; say so when it matters. `strava.bestFrom` may also say "outdoor_race": the best
+effort came from an outdoor ride the rider marked as a race on Strava. When `strava.indoorOnly` is true the
+rider has enough indoor rides to be rated on indoor power alone and outdoor efforts were left out; if those
+indoor rides look like easy sessions (indoor power far below outdoor), say that the prediction may be too low.
+
+Some riders are reviewed because they keep finishing at the back of their division in the league's own
+races (reason "struggling"). `league` then holds their results in the current division this season: per
+race the rank, the field size and `percentile` (0 = winner, 1 = last, DNFs count as last), and
+`performanceVelo`, the typical pre-race vELO of the riders they finished among. `heldUp` says whether the
+rider's division is harder than their own vELO says (`veloDivision`) or that vELO is unreliable
+(`veloReliable` false). The league only suggests one division down for a struggling rider who is held up and
+whose power data does not point to the current division. A rider whose reliable vELO belongs in the division
+stays, however the races went. Results depend on more than fitness (tactics, mechanicals, a bad day), so say
+how many races the view rests on.
 
 Your job:
 - Check the evidence for data-quality problems (the `flags` list names the ones found by simple rules:
   few Strava rides, implausible W/kg, missing weight, Strava and Zwift disagreeing, no power data).
 - Choose the division. Keep the suggested division unless the evidence clearly supports a neighbouring
   one; never move more than one division from the suggestion. Use null only when there is no usable data.
-- adminRationale: 2-4 short English sentences for the admin: which numbers drove the choice, how
+- adminRationale: 2-4 short sentences in Danish for the admin: which numbers drove the choice, how
   confident, and what to double-check.
 - riderExplanation: 2-4 short sentences in Danish addressed to the rider ("du"), friendly and plain:
   which data was used and which division is proposed. Never promise anything: say that an admin
@@ -65,26 +78,40 @@ def client_from_env() -> Any | None:
 def template(evidence: dict, suggestion: dict) -> dict:
     """Plain texts used when Claude is not available."""
     cat = suggestion.get("category")
-    source = {"strava": "Strava power", "zwift": "Zwift power", "velo": "your vELO"}.get(
-        suggestion.get("source"), "the available data")
-    source_da = {"strava": "din Strava-watt", "zwift": "din Zwift-watt", "velo": "din vELO"}.get(
-        suggestion.get("source"), "de tilgængelige data")
+    source = {"strava": "Strava-watt", "zwift": "Zwift-watt", "velo": "vELO",
+              "league": "resultaterne i ligaens løb"}.get(suggestion.get("source"), "de tilgængelige data")
+    source_da = {"strava": "din Strava-watt", "zwift": "din Zwift-watt", "velo": "din vELO",
+                 "league": "dine resultater i ligaens løb"}.get(suggestion.get("source"), "de tilgængelige data")
     if cat is None:
         return {
             "proposedCategory": None,
             "confidence": "low",
-            "adminRationale": "No usable power data or vELO: please place this rider by hand.",
+            "adminRationale": "Ingen brugbare wattdata eller vELO: placér rytteren manuelt.",
             "riderExplanation": "Vi har ikke nok data til at foreslå en division endnu. En admin kigger på det.",
         }
-    flags = ", ".join(evidence.get("flags") or []) or "none"
+    flags = ", ".join(FLAGS_DA.get(f, f) for f in evidence.get("flags") or []) or "ingen"
     return {
         "proposedCategory": cat,
         "confidence": suggestion.get("confidence") or "medium",
-        "adminRationale": (f"Predicted vELO {suggestion.get('velo')} from {source} gives {cat}. "
-                           f"Data-quality flags: {flags}."),
+        "adminRationale": (
+            (f"Rytteren slutter gentagne gange bagerst i {evidence.get('currentCategory')} "
+             f"({(evidence.get('league') or {}).get('races')} løb) og er placeret over sin egen vELO-division: "
+             f"forslag {cat}. Datakvalitet: {flags}.")
+            if suggestion.get("source") == "league" else
+            (f"Forudsagt vELO {suggestion.get('velo')} ud fra {source} giver {cat}. "
+             f"Datakvalitet: {flags}.")),
         "riderExplanation": (f"Ud fra {source_da} foreslår vi divisionen {cat}. "
                              "En admin ser forslaget igennem og træffer den endelige beslutning."),
     }
+
+
+FLAGS_DA = {
+    "few_strava_rides": "få Strava-ture",
+    "implausible_wkg": "usandsynlig W/kg",
+    "no_weight": "ingen vægt",
+    "strava_zwift_disagree": "Strava og Zwift er uenige",
+    "no_power_data": "ingen wattdata",
+}
 
 
 def _prompt(evidence: dict, suggestion: dict) -> str:
@@ -112,7 +139,7 @@ def assess(
     try:
         response = client.messages.create(
             model=model,
-            max_tokens=2000,
+            max_tokens=8000,  # thinking counts against it
             system=SYSTEM_PROMPT,
             output_config={"effort": "low", "format": {"type": "json_schema", "schema": output_schema(divisions)}},
             messages=[{"role": "user", "content": _prompt(evidence, suggestion)}],

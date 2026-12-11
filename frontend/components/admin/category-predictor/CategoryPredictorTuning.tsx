@@ -13,7 +13,15 @@ interface Score {
   adjacentAccuracy: number;
   maeVelo: number;
   zwiftDivisionAccuracy: number;
+  /** Per kind of right answer: the rider's own reliable vELO, or league results (riders without one). */
+  bySource?: Record<string, { n: number; divisionAccuracy: number; maeVelo: number }>;
 }
+
+const SOURCE_LABEL: Record<string, string> = {
+  velo: 'riders with a reliable vELO',
+  league: 'league races of riders without one',
+  leaguePointInTimeWeight: 'of those, weight recorded before the race',
+};
 
 interface TuningRun {
   runId: string;
@@ -33,34 +41,6 @@ interface TuningRun {
   };
 }
 
-interface CacheStatus {
-  days: number;
-  eligible: number;
-  cached: number;
-  noPowerData?: number;
-  /** Riders with Strava outside the tuning set (mostly the division agent's riders). */
-  others?: number;
-  othersCached?: number;
-  remaining: number;
-  minEvalRiders: number;
-  lastWarm?: {
-    at: string;
-    warmed: number;
-    noPowerData: number;
-    failed: number;
-    rateLimited: boolean;
-  } | null;
-  stravaUsage?: {
-    usage15: number;
-    limit15: number;
-    usageDay: number;
-    limitDay: number;
-    appRequestsDay?: number;
-    known: boolean;
-    cacheBudgetFraction: number;
-  };
-}
-
 export interface CategoryPredictorTuningProps {
   user: User | null;
   config?: PredictorConfigResponse;
@@ -73,6 +53,15 @@ function ScoreLine({ label, score }: { label: string; score: Score | null | unde
       <span className="text-muted-foreground">{label}: </span>
       <span className="font-semibold text-foreground">{score.divisionAccuracy}%</span>
       <span className="text-muted-foreground"> right division · {score.adjacentAccuracy}% within one · MAE {score.maeVelo} pts · n={score.n}</span>
+      {score.bySource && Object.keys(score.bySource).length > 1 && (
+        <ul className="text-xs text-muted-foreground list-disc pl-5">
+          {Object.entries(score.bySource).map(([key, s]) => (
+            <li key={key}>
+              {SOURCE_LABEL[key] ?? key}: {s.divisionAccuracy}% right division · MAE {s.maeVelo} pts · n={s.n}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -98,22 +87,6 @@ export default function CategoryPredictorTuning({ user, config }: CategoryPredic
   });
   const latest = runs?.[0];
   const r = latest?.result;
-  const [warmPollUntil, setWarmPollUntil] = useState(0);
-
-  const { data: cache } = useQuery<CacheStatus>({
-    queryKey: ['predictor', 'strava-cache'],
-    queryFn: async () => {
-      const token = await user!.getIdToken();
-      const res = await fetch(`${API_URL}/admin/predictor/strava-cache/status`, { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error('Failed to load Strava cache status');
-      return res.json();
-    },
-    enabled: !!user,
-    staleTime: 60_000,
-    // After Fill now, refresh every 10 s for a few minutes to show progress.
-    refetchInterval: () => (Date.now() < warmPollUntil ? 10_000 : false),
-  });
-
   async function call(path: string, body: unknown, label: string) {
     if (!user) return;
     setBusy(label);
@@ -136,17 +109,6 @@ export default function CategoryPredictorTuning({ user, config }: CategoryPredic
   }
 
   /** Start a long backend job without waiting for it (the page polls for progress). */
-  async function fireAndForget(path: string): Promise<void> {
-    const token = await user!.getIdToken();
-    void fetch(`${API_URL}${path}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-      .catch(() => undefined)
-      .finally(() => { void queryClient.invalidateQueries({ queryKey: ['predictor'] }); });
-  }
-
   async function startTuning() {
     if (!user) return;
     setBusy('tune');
@@ -180,21 +142,8 @@ export default function CategoryPredictorTuning({ user, config }: CategoryPredic
     }
   }
 
-  async function startWarm() {
-    if (!user) return;
-    setError('');
-    setWarmPollUntil(Date.now() + 4 * 60_000);
-    try {
-      await fireAndForget('/admin/predictor/strava-cache/warm');
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Could not start the Strava fetch');
-    }
-    void queryClient.invalidateQueries({ queryKey: ['predictor', 'strava-cache'] });
-  }
-
   const metrics = config?.metrics as Score | null | undefined;
   const tuningRunning = latest?.status === 'running';
-  const warming = Date.now() < warmPollUntil;
 
   return (
     <div className="bg-card border border-border rounded-lg p-6 space-y-4">
@@ -204,7 +153,8 @@ export default function CategoryPredictorTuning({ user, config }: CategoryPredic
           <p className="text-sm text-muted-foreground">
             Checks how often a <strong>Strava</strong>-based prediction lands in the right division for riders whose
             real vELO is reliable (enough Zwift rides, stable rating), using cross-validation and only cached Strava
-            curves. Better settings are proposed only with enough data and a clear improvement.
+            curves. Better settings are proposed only with enough data and a clear improvement. What data is
+            available is shown under “Data for the predictor” above.
           </p>
         </div>
         <button
@@ -218,56 +168,6 @@ export default function CategoryPredictorTuning({ user, config }: CategoryPredic
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
-
-      {cache && (
-        <div className="flex items-center justify-between gap-3 flex-wrap text-sm">
-          <span className="text-muted-foreground">
-            Strava cache ({cache.days}d): <span className="font-semibold text-foreground">{cache.cached}</span> of{' '}
-            {cache.eligible} eligible riders
-            {(cache.noPowerData ?? 0) > 0 ? ` · ${cache.noPowerData} without Strava power data` : ''}
-            {cache.cached < cache.minEvalRiders
-              ? ` · tuning needs ${cache.minEvalRiders}`
-              : ' · enough to tune'}
-            {(cache.others ?? 0) > 0 && (
-              <span className="block text-xs">
-                Other riders with Strava (division agent): {cache.othersCached ?? 0} of {cache.others} cached
-              </span>
-            )}
-            {cache.lastWarm && (
-              <span className="block text-xs">
-                Last fetch {new Date(cache.lastWarm.at).toLocaleTimeString()}: +{cache.lastWarm.warmed} riders
-                {cache.lastWarm.noPowerData > 0 ? ` (${cache.lastWarm.noPowerData} without power data)` : ''}
-                {cache.lastWarm.failed > 0 ? `, ${cache.lastWarm.failed} failed` : ''}
-                {cache.lastWarm.rateLimited ? ' · paused: Strava budget reached, continues in the next window' : ''}
-              </span>
-            )}
-            {cache.stravaUsage?.known && (
-              <span className="block text-xs">
-                Strava reads today (as reported by Strava): {cache.stravaUsage.usageDay.toLocaleString()} of{' '}
-                {cache.stravaUsage.limitDay.toLocaleString()} (this {cache.stravaUsage.usage15} of{' '}
-                {cache.stravaUsage.limit15} per 15 min)
-                {cache.stravaUsage.appRequestsDay != null
-                  ? `; the app made ${cache.stravaUsage.appRequestsDay.toLocaleString()} requests today`
-                  : ''}
-                . The cache uses at most{' '}
-                {Math.round(cache.stravaUsage.cacheBudgetFraction * 100)}% and pauses when that is reached, so the rest
-                of the app always has room.
-              </span>
-            )}
-          </span>
-          {cache.remaining > 0 && (
-            <button
-              type="button"
-              onClick={() => void startWarm()}
-              disabled={!user || warming}
-              className="px-2.5 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground disabled:opacity-50"
-              title="Fetches up to 10 riders now, within the Strava budget"
-            >
-              {warming ? 'Fetching…' : 'Fill now'}
-            </button>
-          )}
-        </div>
-      )}
 
       {metrics && <ScoreLine label="Active settings (last measured)" score={metrics} />}
 

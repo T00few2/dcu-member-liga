@@ -37,6 +37,7 @@ class SprintConfig(TypedDict, total=False):
     type: SegmentType
     name: str
     lap: int
+    marker: str         # jersey marker: sprint, climb, or segment
 
 
 class SprintDataEntry(TypedDict, total=False):
@@ -100,6 +101,7 @@ class DualRecordingVerification(TypedDict, total=False):
     stravaActivityId: int | None
     failingMetrics: list[str]    # e.g. ['w1200', 'w300']
     source: str           # 'mandatory' | 'opt_in'
+    recordingSource: str  # 'direct' | 'upload' | 'strava'
     comparison: dict[str, Any]  # cpDiff rows + avgPower for display
 
 
@@ -128,6 +130,8 @@ class RiderResult(TypedDict, total=False):
     sprintDetails: dict[str, int | float]   # points (sprint) or worldTime (split)
     isTestData: bool
     activityId: str                          # Zwift activity ID for this race event
+    avgWatts: int                            # race-results sensorData.avgWatts (finishers)
+    powerType: str                           # race-results sensorData.powerType
     raceStatus: str                          # FIN | DNF | WC | XFER
     categoryTransfer: bool
     transferFromCategory: str
@@ -218,6 +222,8 @@ class RaceConfig(TypedDict, total=False):
     manualExclusions: list[str]
     sprints: list[SprintConfig]
     segmentType: SegmentType
+    # Segment ids whose first Zwift crossing is the pen lead-in, not race count 1.
+    leadinSegmentIds: list[str]
     type: RaceType
     # Included so LeagueEngine can resolve category-specific sprint config
     eventMode: EventMode
@@ -299,7 +305,8 @@ class LeagueSettings(TypedDict, total=False):
     classificationJerseys: dict[str, Any]
 
 
-SeasonClass = Literal['tour', 'monument', 'wt_classic']
+SeasonClass = Literal['tour', 'monument', 'wt_classic', 'special']
+DivisionRating = Literal['league', 'velo2']
 ResultsPhase = Literal['provisional', 'finalized']
 
 
@@ -342,6 +349,7 @@ class StageRaceDoc(TypedDict, total=False):
     schemaVersion: int
     name: str
     seasonClass: SeasonClass
+    divisionRating: DivisionRating  # special events only; default 'league'
     bestRacesCount: int
     resultsPhase: ResultsPhase
     standings: LeagueStandings  # Event GC (inner map)
@@ -458,6 +466,12 @@ class ZwiftRacingProfile(TypedDict, total=False):
     max30Rating: str | int  # stored as max(ZR max30, currentRating)
     max90Rating: str | int
     phenotype: str
+    velo2Rating: float | None          # ZR velo.race (vELO2, 0-1000 scale)
+    velo2Category: str | None          # ZR velo.category.name
+    velo2CategoryNumber: int | None    # ZR velo.category.number (1 = Diamond)
+    velo2Max30Rating: float | None     # ZR velo.max30.rating
+    velo2Max30Category: str | None     # ZR velo.max30.open.name
+    velo2WomensCategory: str | None    # ZR velo.max30.womens.name
     updatedAt: Any
 
 

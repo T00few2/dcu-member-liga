@@ -38,7 +38,10 @@ beforeEach(() => {
     if (String(url).endsWith('/admin/predictor/strava-cache/status')) {
       return new Response(JSON.stringify({
         days: 90, eligible: 70, cached: 12, others: 30, othersCached: 4, remaining: 84, minEvalRiders: 40,
-        stravaUsage: { usage15: 40, limit15: 300, usageDay: 900, limitDay: 3000, appRequestsDay: 2400, known: true, cacheBudgetFraction: 0.5 },
+        league: { racesFinalized: 6, racesBuilt: 5, observations: 400, withStrava: 120, weightBeforeRace: 0,
+          ridersWaitingForStrava: 35, usable: 48, usableRiders: 19,
+          builtAt: '2026-11-14T04:30:00+00:00', rebuildAfterHours: 6 },
+        stravaUsage: { usage15: 40, limit15: 300, usageDay: 900, limitDay: 3000, appRequestsDay: 2400, overallLimit15: 600, overallLimitDay: 6000, overallUsage15: 45, overallUsageDay: 2300, refusedDay: 3, known: true, cacheBudgetFraction: 0.5 },
       }), { status: 200 });
     }
     if (String(url).endsWith('/admin/predictor/tune')) {
@@ -82,20 +85,6 @@ describe('CategoryPredictorTuning', () => {
     });
   });
 
-  it('shows Strava cache progress and can fill it now', async () => {
-    const u = userEvent.setup();
-    renderPanel();
-    expect(await screen.findByText(/of 70 eligible riders/)).toBeInTheDocument();
-    expect(screen.getByText(/tuning needs 40/)).toBeInTheDocument();
-    expect(screen.getByText(/Other riders with Strava \(division agent\): 4 of 30 cached/)).toBeInTheDocument();
-    expect(screen.getByText(/Strava reads today \(as reported by Strava\): 900 of 3,000/)).toBeInTheDocument();
-    expect(screen.getByText(/the app made 2,400 requests today/)).toBeInTheDocument();
-    await u.click(screen.getByRole('button', { name: 'Fill now' }));
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/admin/predictor/strava-cache/warm'))).toBe(true);
-    });
-  });
-
   it('starts tuning and asks the server to process it', async () => {
     const u = userEvent.setup();
     renderPanel();
@@ -112,11 +101,5 @@ describe('CategoryPredictorTuning', () => {
     renderPanel();
     expect(await screen.findByText(/Running in the background/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Running…' })).toBeDisabled();
-  });
-
-  it('shows what the last Strava fetch did', async () => {
-    renderPanel();
-    expect(await screen.findByText(/of 70 eligible riders/)).toBeInTheDocument();
-    expect(screen.queryByText(/riders an hour/)).not.toBeInTheDocument();
   });
 });

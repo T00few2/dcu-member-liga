@@ -5,6 +5,7 @@ import json
 from collections import defaultdict
 
 from services.pen_exit_routing import synthesize_leadin_entries
+from services.results.leadin_segments import finishes_on_leadin
 
 _JERSEY_CDN_TEMPLATES = (
     "https://cdn.zwift.com/static/zc/JERSEYS/{name}.png",
@@ -49,6 +50,19 @@ def jersey_marker(icon_path: str | None) -> str:
     if "Polka" in file_name or file_name.startswith("NationalForest"):
         return "climb"
     return "segment"
+
+
+def jersey_markers_by_id(rows) -> dict[str, str]:
+    """Segment signature to the marker the race card draws."""
+    markers: dict[str, str] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        signature = row.get("signature")
+        if signature is None:
+            continue
+        markers[str(signature)] = jersey_marker(row.get("jerseyIconPath"))
+    return markers
 
 
 def jersey_image_url(image_name: str | None) -> str | None:
@@ -185,6 +199,10 @@ class ZwiftGameService:
                 return route
         return None
 
+    def jersey_markers(self) -> dict[str, str]:
+        """Segment id to jersey marker. Empty when the dictionary cannot be loaded."""
+        return jersey_markers_by_id(self._live_segment_rows())
+
     def _live_segment_rows(self) -> list:
         game_dict = self.get_game_dictionary()
         if not game_dict:
@@ -274,6 +292,11 @@ class ZwiftGameService:
         isFinish is set when the arch that ends the lap is one of those
         dictionary segments. La Boucle ends at Champs-Élysées, which is not a
         La Boucle segment, so that checklist has no finish row.
+
+        A banner that Zwift also records on the pen lead-in is listed once more
+        as lap 0, count 0. Race-lap counts stay 1, 2, 3… so a saved sprint key
+        such as ``{id}_1`` is still the first race lap. Routes whose road walk
+        already emits a lap below 1 (Mayan Mash) are left as they are.
         """
         # Membership is onRoutes. The flag used to add banners the dictionary
         # does not assign to this route.
@@ -603,6 +626,37 @@ class ZwiftGameService:
                     finish_seg = seg
         if finish_seg is not None:
             finish_seg["isFinish"] = True
+
+        # Optional lead-in row. Count stays 0 so it does not take the number
+        # already saved on race laps. Skip when this id is already on lap 0.
+        seen_before_banner = {
+            str(seg.get("id"))
+            for seg in kept
+            if int(seg.get("lap") or 0) < 1
+        }
+        for entry in route.get("segments") or []:
+            if not isinstance(entry, dict) or entry.get("id") is None:
+                continue
+            seg_id = str(entry.get("id"))
+            if seg_id not in dictionary or seg_id in seen_before_banner:
+                continue
+            try:
+                offset = float(entry.get("offset"))
+                distance = float(entry.get("distance") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not finishes_on_leadin(offset, distance):
+                continue
+            row = dictionary[seg_id]
+            kept.append({
+                "id": seg_id,
+                "direction": row.get("direction") or "forward",
+                "lap": 0,
+                "count": 0,
+                "order": offset,
+            })
+            seen_before_banner.add(seg_id)
+        kept.sort(key=lambda s: (int(s.get("lap") or 0), float(s.get("order") or 0)))
 
         result = []
         for seg in kept:

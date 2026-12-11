@@ -1,15 +1,17 @@
 'use client';
 
-import { Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRegistration } from '@/hooks/useRegistration';
 import { useLeagueSettingsQuery, useLeagueStandingsQuery, useRacesQuery, useStageRacesQuery } from '@/hooks/queries';
 import RiderInfoForm from '@/components/register/RiderInfoForm';
 import ConnectionsForm from '@/components/register/ConnectionsForm';
 import AgreementsForm from '@/components/register/AgreementsForm';
+import EmailVerificationStep from '@/components/register/EmailVerificationStep';
 import CategoryTab from '@/components/register/CategoryTab';
 import { latestClassificationRaceId } from '@/lib/classificationTiebreak';
 import { wornSeasonJerseyForRider } from '@/lib/seasonJerseys';
+import { seasonEvents, seasonModeEnabled, seasonRaces } from '@/lib/seasonUi';
 
 type RegisterTab = 'info' | 'kategori' | 'connections' | 'agreements';
 const REGISTER_TABS: RegisterTab[] = ['info', 'kategori', 'connections', 'agreements'];
@@ -48,7 +50,9 @@ function RegisterContent() {
         discordUsername, handleConnectDiscord, handleDisconnectDiscord,
         clubKit, dropLevel,
         zwiftId,
+        email, needsEmail, handleEmailVerified, canDisconnectZwift,
     } = useRegistration();
+    const [changingEmail, setChangingEmail] = useState(false);
 
     const { data: leagueSettings } = useLeagueSettingsQuery();
     const standingsQuery = useLeagueStandingsQuery();
@@ -62,10 +66,11 @@ function RegisterContent() {
         return wornSeasonJerseyForRider(
             zwiftId,
             standingsQuery.data,
+            // Special events never count toward the season classifications.
             latestClassificationRaceId(
-                racesQuery.data ?? [],
-                new Set(stageRaces.map((event) => event.id)),
-                stageRaces.length > 0,
+                seasonRaces(racesQuery.data ?? []),
+                new Set(seasonEvents(stageRaces).map((event) => event.id)),
+                seasonModeEnabled(stageRaces, leagueSettings?.seasonRankPoints),
             ),
             leagueSettings?.classificationJerseys,
         );
@@ -77,6 +82,7 @@ function RegisterContent() {
         stageRacesQuery.data,
         stageRacesQuery.isLoading,
         leagueSettings?.classificationJerseys,
+        leagueSettings?.seasonRankPoints,
     ]);
     const verificationCategoryNames = useMemo(
         () =>
@@ -187,7 +193,36 @@ function RegisterContent() {
                         <TabButton id="agreements" label="Aftaler" active={activeTab === 'agreements'} />
                     </div>
                     <div className="min-h-[300px]">
-                        {activeTab === 'info' && <RiderInfoForm {...riderInfoProps} />}
+                        {activeTab === 'info' && (
+                            <div className="space-y-6">
+                                {needsEmail ? (
+                                    <EmailVerificationStep initialEmail={email} onVerified={handleEmailVerified} />
+                                ) : changingEmail ? (
+                                    <EmailVerificationStep
+                                        title="Skift email"
+                                        description="Indtast din nye email. Vi sender en kode, og den nye email gælder først, når du har bekræftet den."
+                                        onVerified={(newEmail) => { handleEmailVerified(newEmail); setChangingEmail(false); }}
+                                        onCancel={() => setChangingEmail(false)}
+                                    />
+                                ) : (
+                                    <div className="rounded-lg border border-border p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2" data-testid="registered-email">
+                                        <div className="min-w-0">
+                                            <div className="text-sm text-muted-foreground">Registreret email</div>
+                                            <div className="font-medium text-foreground break-all">{email || '–'}</div>
+                                            <div className="text-xs text-muted-foreground">Bruges når vi kontakter dig om løb og ligaen.</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setChangingEmail(true)}
+                                            className="self-start sm:self-center px-4 py-2 border border-border rounded-lg text-sm font-medium hover:bg-secondary transition-colors"
+                                        >
+                                            Skift email
+                                        </button>
+                                    </div>
+                                )}
+                                <RiderInfoForm {...riderInfoProps} />
+                            </div>
+                        )}
                         {activeTab === 'connections' && (
                             <ConnectionsForm
                                 stravaConnected={stravaConnected}
@@ -198,6 +233,7 @@ function RegisterContent() {
                                 handleDisconnectStrava={handleDisconnectStrava}
                                 handleConnectZwift={handleConnectZwift}
                                 handleDisconnectZwift={handleDisconnectZwift}
+                                canDisconnectZwift={canDisconnectZwift}
                                 discordUsername={discordUsername}
                                 handleConnectDiscord={handleConnectDiscord}
                                 handleDisconnectDiscord={handleDisconnectDiscord}
@@ -240,7 +276,10 @@ function RegisterContent() {
                         {currentStep === 0 && (
                             <div className="animate-in fade-in slide-in-from-right-4 duration-300">
                                 <h2 className="text-xl font-semibold mb-4 text-card-foreground">Rytterinformation</h2>
-                                <RiderInfoForm {...riderInfoProps} />
+                                <div className="space-y-6">
+                                    <RiderInfoForm {...riderInfoProps} />
+                                    {needsEmail && <EmailVerificationStep initialEmail={email} onVerified={handleEmailVerified} />}
+                                </div>
                             </div>
                         )}
                         {currentStep === 1 && (
@@ -255,6 +294,7 @@ function RegisterContent() {
                                     handleDisconnectStrava={handleDisconnectStrava}
                                     handleConnectZwift={handleConnectZwift}
                                     handleDisconnectZwift={handleDisconnectZwift}
+                                canDisconnectZwift={canDisconnectZwift}
                                     discordUsername={discordUsername}
                                     handleConnectDiscord={handleConnectDiscord}
                                     handleDisconnectDiscord={handleDisconnectDiscord}
@@ -282,6 +322,12 @@ function RegisterContent() {
                                         <span className="text-muted-foreground">Navn</span>
                                         <span className="font-medium text-foreground">{name}</span>
                                     </div>
+                                    {email && (
+                                        <div className="flex justify-between px-4 py-3 gap-4">
+                                            <span className="text-muted-foreground">Email</span>
+                                            <span className="font-medium text-foreground break-all">{email}</span>
+                                        </div>
+                                    )}
                                     <div className="flex justify-between px-4 py-3">
                                         <span className="text-muted-foreground">Klub</span>
                                         <span className="font-medium text-foreground">{club}</span>

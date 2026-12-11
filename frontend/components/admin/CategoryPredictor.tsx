@@ -40,6 +40,7 @@ import {
 import CategoryPredictorResults from './category-predictor/CategoryPredictorResults';
 import CategoryPredictorForm from './category-predictor/CategoryPredictorForm';
 import CategoryPredictorRoster from './category-predictor/CategoryPredictorRoster';
+import CategoryPredictorData from './category-predictor/CategoryPredictorData';
 import CategoryPredictorTuning from './category-predictor/CategoryPredictorTuning';
 
 interface CategoryPredictorProps {
@@ -95,6 +96,8 @@ export default function CategoryPredictor({ user }: CategoryPredictorProps) {
   const zwiftPredictions = !modelIsPrevious && featuresSettled ? modelData?.predictions : undefined;
   const stravaWindowDays = predictorConfig?.config?.stravaWindowDays ?? 90;
   const stravaPowerScale = predictorConfig?.config?.stravaPowerScale;
+  const outdoorRaceScale = predictorConfig?.config?.outdoorRaceScale;
+  const indoorFirstMinRides = predictorConfig?.config?.indoorFirstMinRides ?? 0;
   const activeFeatureKeys = useMemo(
     () => featureDefs.filter(f => selectedFeatures?.[f.key]).map(f => f.key),
     [featureDefs, selectedFeatures],
@@ -113,11 +116,11 @@ export default function CategoryPredictor({ user }: CategoryPredictorProps) {
     const out: Record<string, StravaRiderCache> = {};
     for (const [id, entry] of Object.entries(stravaRaw)) {
       out[id] = entry.curves && entry.weightKg
-        ? { ...entry, power: powerFromStravaCurve(correctedStravaCurve(entry.curves, stravaPowerScale), entry.weightKg, entry.power) }
+        ? { ...entry, power: powerFromStravaCurve(correctedStravaCurve(entry.curves, stravaPowerScale, outdoorRaceScale, indoorFirstMinRides), entry.weightKg, entry.power) }
         : entry;
     }
     return out;
-  }, [stravaRaw, stravaPowerScale]);
+  }, [stravaRaw, stravaPowerScale, outdoorRaceScale, indoorFirstMinRides]);
   const [loadingStravaIds, setLoadingStravaIds] = useState<Record<string, true>>({});
   const [bulkStravaProgress, setBulkStravaProgress] = useState<{ done: number; total: number } | null>(null);
   const [shared, setShared] = useState<SharedInputs>(EMPTY_SHARED);
@@ -460,6 +463,8 @@ export default function CategoryPredictor({ user }: CategoryPredictorProps) {
           if (modelData?.defaultFeatures) setSelectedFeatures({ ...modelData.defaultFeatures });
         }}
       />
+
+      <CategoryPredictorData user={user} />
 
       <CategoryPredictorTuning user={user} config={predictorConfig} />
 

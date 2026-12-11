@@ -409,6 +409,74 @@ def test_sync_without_event_is_400(fake_db: FakeDB, zwift: FakeZwiftService) -> 
     assert exc.value.status_code == 400
 
 
+def test_sync_without_event_refreshes_pending_divisions(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {"name": "Race", "date": _future_date(), "eventMode": "single"})
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-1"))
+    fake_db.add_user("2", _user(category="Gold", zwiftId="2", zwiftUserId="uuid-2"))
+    fake_db.add_signup("r1", "1", {"status": "pending", "zwiftId": "1", "ligaCategory": "Gold"})
+    fake_db.add_signup(
+        "r1", "2", {"status": "pending", "zwiftId": "2", "ligaCategory": "Gold", "divisionRating": "league"},
+    )
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["noZwiftEvent"] is True
+    assert summary["divisionsUpdated"] == 1
+    stored = fake_db.signups["r1"]["1"].to_dict()
+    assert stored["ligaCategory"] == "Diamond"
+    assert stored["divisionRating"] == "league"
+    assert stored["status"] == "pending"
+    zwift.batch_register_participants.assert_not_called()
+
+
+def test_sync_without_event_keeps_registered_signup_division(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    # Event IDs were cleared after the rider was registered. The stored division is the
+    # pen the rider is in, which results score by, so it must not be relabelled.
+    fake_db.add_race("r1", {"name": "Race", "date": _future_date(), "eventMode": "single"})
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-1"))
+    fake_db.add_user("2", _user(category="Diamond", zwiftId="2", zwiftUserId="uuid-2"))
+    fake_db.add_signup(
+        "r1", "1", {"status": "registered", "zwiftId": "1", "ligaCategory": "Gold", "subgroupId": "sg-old"},
+    )
+    fake_db.add_signup("r1", "2", {"status": "pending", "zwiftId": "2", "ligaCategory": "Gold"})
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["divisionsUpdated"] == 1
+    assert fake_db.signups["r1"]["1"].to_dict()["ligaCategory"] == "Gold"
+    assert fake_db.signups["r1"]["2"].to_dict()["ligaCategory"] == "Diamond"
+    zwift.batch_unregister_participants.assert_not_called()
+
+
+def test_sync_without_event_moves_league_signup_to_velo2_division(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    # Signed up while the race was a league race, then the race joined a vELO2 special.
+    fake_db.add_race(
+        "r1",
+        {
+            "name": "Special",
+            "date": _future_date(),
+            "eventMode": "grouped",
+            "raceGroups": [{"name": "A-E", "eventId": "", "categories": [{"category": "G"}]}],
+            "special": {"eventId": "e1", "divisionRating": "velo2"},
+        },
+    )
+    user = _user(category="2. Division", zwiftId="1", zwiftUserId="uuid-1")
+    user["zwiftRacing"] = {"velo2Category": "Gold"}
+    fake_db.add_user("1", user)
+    fake_db.add_signup(
+        "r1", "1", {"status": "pending", "zwiftId": "1", "ligaCategory": "2. Division", "divisionRating": "league"},
+    )
+
+    summary = rs.sync_race_signups("r1")
+
+    assert summary["divisionsUpdated"] == 1
+    stored = fake_db.signups["r1"]["1"].to_dict()
+    assert stored["ligaCategory"] == "G"
+    assert stored["divisionRating"] == "velo2"
+
+
 def test_count_signups_by_race_skips_failed(fake_db: FakeDB) -> None:
     fake_db.add_race("r1", {"name": "Race 1", "date": _future_date()})
     fake_db.add_race("r2", {"name": "Race 2", "date": _future_date()})
@@ -526,3 +594,18 @@ def test_signup_route_returns_pending(monkeypatch: pytest.MonkeyPatch) -> None:
         response, status = races.signup_race("r1")
     assert status == 200
     assert response.get_json()["status"] == "pending"
+
+
+def test_sync_same_pen_stamps_rating_only_from_fresh_division(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    race = {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()}
+    fake_db.add_race("r1", race)
+    fake_db.add_user("1", _user(category="Diamond", zwiftId="1", zwiftUserId="uuid-d"))
+    already_in_pen = {"subgroupId": "7158672", "eventId": "5593351", "status": "registered"}
+    fake_db.add_signup("r1", "1", {**already_in_pen, "zwiftUserId": "uuid-d"})
+    # Rider "2" has no user doc: the sync reuses the stored division and must not vouch for it.
+    fake_db.add_signup("r1", "2", {**already_in_pen, "zwiftUserId": "uuid-x", "ligaCategory": "Diamond"})
+
+    rs.sync_race_signups("r1", include_reroutes=True)
+
+    assert fake_db.signups["r1"]["1"].to_dict()["divisionRating"] == "league"
+    assert "divisionRating" not in fake_db.signups["r1"]["2"].to_dict()

@@ -7,6 +7,7 @@ from typing import Any
 
 from services.zwift import ZwiftService
 from services.zwift_game import ZwiftGameService
+from services.results.leadin_segments import leadin_segment_ids
 from services.results.race_scorer import RaceScorer
 from services.results.constants import (
     CATEGORY_FILTER_ALL,
@@ -32,6 +33,13 @@ from services.results.classification_standings import (
     load_profile_catalogs,
 )
 from services.results.season_engine import SeasonEngine, season_mode_enabled
+from services.results.special_races import (
+    counting_events,
+    counting_races_by_id,
+    race_uses_velo2,
+    signup_division_stale,
+)
+from services.special_divisions import SpecialDivisionContext
 from services.results.stage_race_ops import (
     load_races_by_id,
     load_stage_races,
@@ -70,9 +78,6 @@ class ResultsProcessor:
     def __init__(self, db: Any, zwift_service: ZwiftService, game_service: ZwiftGameService) -> None:
         self.db = db
         self.zwift_fetcher = ZwiftFetcher(zwift_service)
-        # We might still need game_service if used elsewhere, but not used in this file currently?
-        # Checked original file: game_service was imported but not seemingly used in the methods we refactored.
-        # It was passed to __init__. I'll keep it to maintain signature compatibility.
         self.game = game_service
         self._rank_cats = ZR_CATEGORIES
 
@@ -190,6 +195,11 @@ class ResultsProcessor:
                 registered_riders[str(conn_user_id)] = data
 
         logger.info(f"Found {len(registered_riders)} registered riders in database.")
+        # vELO2 special events place riders by their vELO2 division, not the league one.
+        self._division_velo2 = race_uses_velo2(race_data)
+        self._special_ctx = (
+            SpecialDivisionContext.for_race(self.db, race_data) if self._division_velo2 else None
+        )
         signup_categories = self._load_signup_categories(race_id)
 
         # 4. Process Each Source
@@ -497,25 +507,40 @@ class ResultsProcessor:
                     except Exception as e:
                         logger.error(f"Error updating event GC for {linked}: {e}")
 
-        season_mode = season_mode_enabled(settings, len(stage_races))
+        # Special (non-counting) events keep their own GC above but never feed the season.
+        season_events = counting_events(stage_races)
+        season_races = counting_races_by_id(races_by_id)
+
+        season_mode = season_mode_enabled(settings, len(season_events))
         if season_mode:
-            standings = SeasonEngine(settings).calculate_standings(stage_races, races_by_id)
+            standings = SeasonEngine(settings).calculate_standings(season_events, season_races)
         else:
-            races_data = list(races_by_id.values())
+            races_data = list(season_races.values())
             engine = LeagueEngine(settings)
-            standings = engine.calculate_standings(races_data, override_race_id, override_race_data)
+            override_counts = override_race_id in season_races
+            standings = engine.calculate_standings(
+                races_data,
+                override_race_id if override_counts else None,
+                override_race_data if override_counts else None,
+            )
 
         try:
             catalogs = load_profile_catalogs(self.db)
         except Exception as e:
             logger.error(f"Error loading route profiles for sprint/KOM standings: {e}")
             catalogs = []
+        try:
+            markers_by_id = self.game.jersey_markers()
+        except Exception as e:
+            logger.error(f"Error loading jersey markers for sprint/KOM standings: {e}")
+            markers_by_id = {}
         return apply_classification_standings(
             standings,
-            races_by_id,
+            season_races,
             season_mode=season_mode,
-            stage_race_ids={str(event.get("id") or "") for event in stage_races},
+            stage_race_ids={str(event.get("id") or "") for event in season_events},
             catalogs=catalogs,
+            markers_by_id=markers_by_id,
         )
 
     def recalculate_season_standings(self) -> LeagueStandings:
@@ -1030,7 +1055,9 @@ class ResultsProcessor:
 
     def _get_category_config(self, race_data: dict[str, Any], category: str) -> RaceConfig:
         """Build a RaceConfig for a category, delegating to CategoryConfigResolver."""
-        return CategoryConfigResolver.get_race_config(race_data, category)
+        config = CategoryConfigResolver.get_race_config(race_data, category)
+        config['leadinSegmentIds'] = sorted(leadin_segment_ids(race_data.get('routeId')))
+        return config
 
     def _merge_grouped_sprints(self, source: dict[str, Any]) -> list[dict[str, Any]]:
         merged: list[dict[str, Any]] = []
@@ -1068,6 +1095,11 @@ class ResultsProcessor:
                 continue
             status = str(data.get("status") or "")
             if status not in {"registered", "pending"}:
+                continue
+            # Only trust a division taken under the race's current rating. League and vELO2
+            # divisions share names ("3. Division"), so a signup from before the race joined
+            # or left a vELO2 event would land riders in the wrong group.
+            if signup_division_stale(data, velo2=getattr(self, "_division_velo2", False)):
                 continue
             zid = str(data.get("zwiftId") or getattr(doc, "id", "") or "").strip()
             category = str(data.get("ligaCategory") or "").strip()
@@ -1192,6 +1224,9 @@ class ResultsProcessor:
     def _effective_registered_category(self, rider_doc: dict[str, Any] | None) -> str | None:
         if not rider_doc:
             return None
+        if getattr(self, '_division_velo2', False):
+            ctx = getattr(self, '_special_ctx', None)
+            return ctx.division_for(rider_doc) if ctx else None
         name = effective_liga_category_name(rider_doc.get('ligaCategory') or {}, self._rank_cats)
         return name or None
 

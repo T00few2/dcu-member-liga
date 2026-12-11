@@ -65,9 +65,14 @@ export function buildProfileSegmentIndex(
     return index;
 }
 
-/** Prefer sprint occurrence `count` (Nth crossing); fall back to lap for legacy rows. */
+/** Prefer sprint occurrence `count` (Nth crossing); fall back to lap for legacy rows.
+
+ * Lap 0 with count 0 is the optional lead-in pass. It is not occurrence 1.
+ */
 export function sprintProfileOccurrence(seg: Pick<Sprint, 'count' | 'lap'>): number {
-    if (Number.isFinite(seg.count) && seg.count > 0) return Number(seg.count);
+    const count = Number(seg.count);
+    if (Number(seg.lap) === 0 && !(Number.isFinite(count) && count > 0)) return 0;
+    if (Number.isFinite(count) && count > 0) return count;
     const lap = Number(seg.lap);
     return Number.isFinite(lap) && lap > 0 ? lap : 1;
 }
@@ -118,7 +123,8 @@ export default function SprintsByLap({ sprints, profileData, nameHeading = 'Spri
         const aFrom = getFromKmValue(a);
         const bFrom = getFromKmValue(b);
         if (aFrom !== bFrom) return aFrom - bFrom;
-        const lapDiff = (a.lap || 1) - (b.lap || 1);
+        const lapOf = (lap?: number) => (lap == null ? 1 : lap);
+        const lapDiff = lapOf(a.lap) - lapOf(b.lap);
         if (lapDiff !== 0) return lapDiff;
         return a.count - b.count;
     });
@@ -147,7 +153,7 @@ export default function SprintsByLap({ sprints, profileData, nameHeading = 'Spri
                             return (
                                 <tr key={idx} className="border-b border-border/50 last:border-0">
                                     <td className="py-1.5 pr-4 font-medium text-card-foreground">{sprintLabel(seg)}</td>
-                                    <td className="py-1.5 px-3 text-center text-muted-foreground">{seg.lap || 1}</td>
+                                    <td className="py-1.5 px-3 text-center text-muted-foreground">{seg.lap === 0 ? 'leadin' : (seg.lap || 1)}</td>
                                     {hasKmData && (
                                         <>
                                             <td className="py-1.5 px-3 text-right font-mono text-card-foreground">

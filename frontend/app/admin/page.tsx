@@ -16,9 +16,10 @@ import StatsDashboard from '@/components/admin/StatsDashboard';
 import UsersOverview from '@/components/admin/UsersOverview';
 import UserDetailsTab from '@/components/admin/UserDetailsTab';
 import PostsManager from '@/components/admin/PostsManager';
+import SpecialsManager from '@/components/admin/SpecialsManager';
 
-type AdminSection = 'league' | 'categories' | 'predictor' | 'agent' | 'verification' | 'weight' | 'trainers' | 'users' | 'stats' | 'policies' | 'nyheder';
-const ADMIN_SECTIONS: AdminSection[] = ['league', 'categories', 'predictor', 'agent', 'verification', 'weight', 'trainers', 'users', 'stats', 'policies', 'nyheder'];
+type AdminSection = 'league' | 'categories' | 'specials' | 'predictor' | 'agent' | 'verification' | 'weight' | 'trainers' | 'users' | 'stats' | 'policies' | 'nyheder';
+const ADMIN_SECTIONS: AdminSection[] = ['league', 'categories', 'specials', 'predictor', 'agent', 'verification', 'weight', 'trainers', 'users', 'stats', 'policies', 'nyheder'];
 const LEAGUE_TABS: LeagueManagerTab[] = ['races', 'season', 'results', 'settings', 'kits', 'clubapi', 'testing', 'rawdata', 'planning'];
 
 function normalizeLeagueTab(value: string | null): string | null {
@@ -160,6 +161,12 @@ function AdminPageContent() {
           Categories
         </button>
         <button
+          onClick={() => handleSectionChange('specials')}
+          className={`pb-4 px-6 text-lg font-medium transition whitespace-nowrap ${activeSection === 'specials' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
+        >
+          Specials
+        </button>
+        <button
           onClick={() => handleSectionChange('predictor')}
           className={`pb-4 px-6 text-lg font-medium transition whitespace-nowrap ${activeSection === 'predictor' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
         >
@@ -169,7 +176,7 @@ function AdminPageContent() {
           onClick={() => handleSectionChange('agent')}
           className={`pb-4 px-6 text-lg font-medium transition whitespace-nowrap ${activeSection === 'agent' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
         >
-          Division Agent
+          Agent
         </button>
         <button
           onClick={() => handleSectionChange('verification')}
@@ -249,6 +256,8 @@ function AdminPageContent() {
             <LeagueManager initialActiveTab={leagueTabFromUrl} onTabChange={handleLeagueTabChange} />
           ) : activeSection === 'categories' ? (
             <CategoryManager />
+          ) : activeSection === 'specials' ? (
+            <SpecialsManager />
           ) : activeSection === 'predictor' ? (
             <CategoryPredictor user={user} />
           ) : activeSection === 'agent' ? (

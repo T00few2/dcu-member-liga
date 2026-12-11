@@ -75,18 +75,47 @@ class PenExitRoutingTests(unittest.TestCase):
         self.assertEqual(lap_one["direction"], "reverse")
 
     def test_queens_highway_labels_finish_on_race_lap(self):
-        """Loop sprint armed in lead-in must still appear under the race lap it finishes on."""
+        """Loop sprint armed in lead-in must still appear under the race lap it finishes on.
+
+        The pass that ends before the banner is a separate optional row (lap 0,
+        count 0). It does not take the race lap's count.
+        """
         game = ZwiftGameService()
         route = _load_route("Queen's Highway")
         rid = route["id"]
 
         one = game.get_event_segments(rid, laps=1)
-        self.assertTrue(one, "Expected at least one segment for 1 lap")
-        self.assertTrue(all(s.get("lap") == 1 for s in one), one)
+        race_laps = [s for s in one if int(s.get("lap") or 0) >= 1]
+        self.assertTrue(race_laps, one)
+        self.assertTrue(all(s.get("lap") == 1 for s in race_laps), race_laps)
+
+        leadin = [s for s in one if s.get("lap") == 0 and s.get("count") == 0]
+        self.assertTrue(leadin, one)
+        for row in leadin:
+            race = next(
+                s for s in race_laps if str(s.get("id")) == str(row.get("id"))
+            )
+            self.assertEqual(race.get("count"), 1)
+            self.assertFalse(row.get("isFinish"))
 
         two = game.get_event_segments(rid, laps=2)
         laps_seen = sorted({s.get("lap") for s in two})
-        self.assertEqual(laps_seen, [1, 2], two)
+        self.assertEqual(laps_seen, [0, 1, 2], two)
+        race_two = [s for s in two if int(s.get("lap") or 0) >= 1]
+        self.assertEqual(sorted({s.get("lap") for s in race_two}), [1, 2])
+
+    def test_duchy_estate_leadin_does_not_shift_race_lap_counts(self):
+        game = ZwiftGameService()
+        segments = game.get_event_segments("1233527301", laps=8)
+        yorkshire = [s for s in segments if str(s.get("id")) == "5355517195"]
+        by_lap = {s.get("lap"): s for s in yorkshire}
+
+        self.assertEqual(sorted(by_lap), list(range(0, 9)), yorkshire)
+        self.assertEqual(by_lap[0]["count"], 0)
+        self.assertFalse(by_lap[0].get("isFinish"))
+        for lap in range(1, 9):
+            self.assertEqual(by_lap[lap]["count"], lap)
+        self.assertTrue(by_lap[8].get("isFinish"))
 
 
 if __name__ == "__main__":

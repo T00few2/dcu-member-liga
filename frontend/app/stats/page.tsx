@@ -10,12 +10,14 @@ import { ClubSnapshotCards } from './_components/ClubSnapshotCards';
 import { DivisionCompareSection } from './_components/DivisionCompareSection';
 import { PowerCurveSection } from './_components/PowerCurveSection';
 import { SprintAnalysisSection } from './_components/SprintAnalysisSection';
+import { RideStatsSection } from './_components/RideStatsSection';
 import {
     buildCategoryColorMap,
     categoryRankIndex,
     formatDisplayPower,
     formatTime,
     getConfiguredSprintsForCategory,
+    sprintResultLabel,
     normalizeCategoryKey,
     normalizeCriticalPower,
     parsePowerUnit,
@@ -178,6 +180,13 @@ export default function MyStatsPage() {
     }, [selectedRace, rankOrder]);
 
     const referenceCategory = userCategory ?? primaryRaceCategory;
+
+    const raceCategoriesByRank = useMemo(() => {
+        if (!selectedRace?.results) return [];
+        return Object.keys(selectedRace.results)
+            .filter((cat) => selectedRace.results?.[cat]?.length)
+            .sort((a, b) => categoryRankIndex(a, rankOrder) - categoryRankIndex(b, rankOrder));
+    }, [selectedRace, rankOrder]);
 
     const allRiders = useMemo(() => {
         if (!selectedRace?.results) return [];
@@ -493,7 +502,7 @@ export default function MyStatsPage() {
             row.scatterData.forEach((entry) => {
                 if (!bestSprint || Number(entry.time) < bestSprint.timeSec) {
                     bestSprint = {
-                        label: `${row.sprint.name} #${row.sprint.count}`,
+                        label: sprintResultLabel(row.sprint),
                         riderName: String(entry.name),
                         timeSec: Number(entry.time),
                     };
@@ -536,7 +545,7 @@ export default function MyStatsPage() {
         sprintAnalysisRowsForDisplay.forEach((row) => {
             row.scatterData.forEach((entry) => {
                 rows.push([
-                    `${row.sprint.name} #${row.sprint.count}`,
+                    sprintResultLabel(row.sprint),
                     String(entry.name || ''),
                     String(entry.category || ''),
                     String(entry.rank ?? ''),
@@ -734,6 +743,16 @@ export default function MyStatsPage() {
                         exportSprintCsv={exportSprintCsv}
                         formatTime={formatTime}
                     />
+
+                    {selectedRaceId && (
+                        <RideStatsSection
+                            raceId={selectedRaceId}
+                            categories={raceCategoriesByRank}
+                            defaultCategory={referenceCategory}
+                            currentUserZwiftId={currentUserZwiftId || null}
+                            clubZwiftIds={statsMode === 'club' ? clubRiderIdsInRace : null}
+                        />
+                    )}
 
                 </div>
             )}

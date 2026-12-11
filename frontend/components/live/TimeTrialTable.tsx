@@ -1,4 +1,5 @@
 import { Race, ResultEntry, Sprint, OverlayConfig } from '@/types/live';
+import { sprintResultLabel } from '@/lib/sprintColumns';
 import { formatTimeValue, formatDelta, shortenRiderName, parseWorldTime } from '@/lib/formatters';
 import { resolveColor } from '@/lib/colors';
 
@@ -57,7 +58,7 @@ export function TimeTrialTable({ race, results, category, config, overlay, stand
     };
 
     let splitColumns = splitSegments.map((s) => ({
-        label: `${s.name} #${s.count}`,
+        label: sprintResultLabel(s),
         keys: [s.key, `${s.id}_${s.count}`, `${s.id}`].filter(Boolean) as string[]
     }));
 

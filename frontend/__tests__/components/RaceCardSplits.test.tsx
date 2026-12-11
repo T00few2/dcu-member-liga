@@ -92,4 +92,41 @@ describe('RaceCard time trial labels', () => {
         expect(screen.getByText('Pointsprint')).toBeInTheDocument();
         expect(screen.getByText('Pointfordeling')).toBeInTheDocument();
     });
+
+    it('shows the sprints when the rider\'s category is in no group', () => {
+        const client = new QueryClient();
+        render(
+            <QueryClientProvider client={client}>
+                <RaceCard
+                    race={{ ...stage1, type: 'points', segmentType: 'sprint' }}
+                    userCategory="3. Division"
+                    leagueSettings={{ finishPoints: [10], sprintPoints: [5], bestRacesCount: 5 }}
+                />
+            </QueryClientProvider>,
+        );
+        expect(screen.getByText('SPRINT')).toBeInTheDocument();
+        expect(screen.getByText('BROAD ST.')).toBeInTheDocument();
+    });
+
+    it('keeps a matched group\'s own empty sprints', () => {
+        const client = new QueryClient();
+        render(
+            <QueryClientProvider client={client}>
+                <RaceCard
+                    race={{
+                        ...stage1,
+                        type: 'points',
+                        segmentType: 'sprint',
+                        raceGroups: [
+                            stage1.raceGroups![0],
+                            { ...stage1.raceGroups![0], id: 'g2', name: 'Low', sprints: [], categories: [{ category: 'F' }] },
+                        ],
+                    }}
+                    userCategory="F"
+                    leagueSettings={{ finishPoints: [10], sprintPoints: [5], bestRacesCount: 5 }}
+                />
+            </QueryClientProvider>,
+        );
+        expect(screen.queryByText('BROAD ST.')).not.toBeInTheDocument();
+    });
 });

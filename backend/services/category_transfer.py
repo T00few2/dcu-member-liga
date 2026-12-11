@@ -37,6 +37,7 @@ from services.category_transfer_logic import (
     undo_blocked_by_later_result,
 )
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
+from services.results.special_races import is_special_event, is_special_race
 from services.schema_validation import log_schema_issues, validate_user_doc, with_schema_version
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,9 @@ def reapply_active_transfers(db: Any, race_id: str, results: dict[str, Any]) -> 
             race["manualExclusions"] = stored_data.get("manualExclusions") or []
             race["type"] = stored_data.get("type")
             race["resultsPhase"] = stored_data.get("resultsPhase")
+            if is_special_race(stored_data):
+                # Special events place riders independently of league divisions.
+                return results
     except Exception as exc:
         logger.warning("Could not load race %s while reapplying transfers: %s", race_id, exc)
     return merge_transfer_credits(results, race, transfers, scheme)
@@ -116,10 +120,13 @@ def _scoring_settings(db: Any) -> dict[str, Any]:
 
 
 def _load_races(db: Any) -> list[dict[str, Any]]:
+    """Season races only: special (non-counting) events are never transferred."""
     races: list[dict[str, Any]] = []
     for doc in db.collection("races").stream():
         data = doc.to_dict() or {}
         data["id"] = doc.id
+        if is_special_race(data):
+            continue
         races.append(data)
     return races
 
@@ -129,6 +136,8 @@ def _load_stage_races(db: Any) -> list[dict[str, Any]]:
     for doc in db.collection("stageRaces").stream():
         data = doc.to_dict() or {}
         data["id"] = doc.id
+        if is_special_event(data):
+            continue
         events.append(data)
     return events
 

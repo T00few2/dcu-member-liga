@@ -17,6 +17,7 @@ from firebase_admin import firestore
 from authz import require_admin, AuthzError
 from extensions import db
 from services.category_config import CategoryConfigResolver
+from services.race_structure import race_category_labels as _race_category_labels
 from services.category_engine import (
     ZR_CATEGORIES,
     build_liga_category,
@@ -71,32 +72,6 @@ def _rating_in_category(cat_name: str, categories: list[tuple[str, int, int | No
             mid = (int(lower) + int(upper)) // 2
             return max(int(lower), mid)
     return 500
-
-
-def _race_category_labels(race_data: dict[str, Any]) -> list[str]:
-    """Configured result-category keys from the race doc (may be empty)."""
-    cats: list[str] = []
-    mode = str(race_data.get('eventMode') or 'single')
-
-    if mode == 'grouped':
-        for group in race_data.get('raceGroups') or []:
-            for cfg in group.get('categories') or []:
-                c = str(cfg.get('category') or '').strip()
-                if c and c not in cats:
-                    cats.append(c)
-    elif mode == 'multi' or race_data.get('eventConfiguration'):
-        for cfg in race_data.get('eventConfiguration') or []:
-            c = str(cfg.get('customCategory') or '').strip()
-            if c and c not in cats:
-                cats.append(c)
-
-    if not cats:
-        for cfg in race_data.get('singleModeCategories') or []:
-            c = str(cfg.get('category') or '').strip()
-            if c and c not in cats:
-                cats.append(c)
-
-    return cats
 
 
 def _build_zwift_finisher(

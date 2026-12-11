@@ -40,6 +40,20 @@ export function getConfiguredSprintsForCategory(
     return pickFirstNonEmpty(race.sprints, race.sprintData);
 }
 
+/** Column heading. A ticked lead-in row is lap 0 / count 0, not "#0". */
+export function sprintResultLabel(sprint: {
+    name?: string | null;
+    count?: number | null;
+    lap?: number | null;
+}): string {
+    const name = String(sprint.name || '').trim();
+    if (Number(sprint.lap) === 0 && Number(sprint.count) === 0) {
+        return name ? `${name} (leadin)` : 'leadin';
+    }
+    if (sprint.count == null) return name;
+    return name ? `${name} #${sprint.count}` : `#${sprint.count}`;
+}
+
 export function sprintConfigKey(sprint: Sprint): string | undefined {
     if (sprint.key) return sprint.key;
     if (sprint.id != null && sprint.count != null) return `${sprint.id}_${sprint.count}`;

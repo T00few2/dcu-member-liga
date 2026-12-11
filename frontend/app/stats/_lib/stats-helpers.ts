@@ -12,8 +12,9 @@ import type {
     SharedSprintComparisonRow,
 } from './stats-types';
 import { POWER_DURATION_KEYS } from './stats-types';
+import { sprintResultLabel } from '@/lib/sprintColumns';
 
-export { getConfiguredSprintsForCategory } from '@/lib/sprintColumns';
+export { getConfiguredSprintsForCategory, sprintResultLabel } from '@/lib/sprintColumns';
 
 export const STATS_PREFS_STORAGE_KEY = 'dcu-stats-page-preferences-v1';
 
@@ -298,6 +299,7 @@ const sprintOccurrenceKey = (sprint: Sprint): string | null => {
 };
 
 const sprintLabel = (sprint: Sprint): string => {
+    if (Number(sprint.lap) === 0 && Number(sprint.count) === 0) return sprintResultLabel(sprint);
     const name = String(sprint.name || '').trim() || String(sprint.id);
     if (sprint.count == null) return name;
     return `${name} #${sprint.count}`;

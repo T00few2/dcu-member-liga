@@ -1,7 +1,7 @@
 import { Race, ResultEntry, OverlayConfig } from '@/types/live';
 import { formatTimeValue, formatDelta, shortenRiderName, parseWorldTime } from '@/lib/formatters';
 import { resolveColor } from '@/lib/colors';
-import { getConfiguredSprintsForCategory, resolveSprintColumns } from '@/lib/sprintColumns';
+import { getConfiguredSprintsForCategory, resolveSprintColumns, sprintResultLabel } from '@/lib/sprintColumns';
 import DeclassifiedBadge, { isRiderDeclassified } from '@/components/DeclassifiedBadge';
 
 interface RaceResultsTableProps {
@@ -65,11 +65,11 @@ export function RaceResultsTable({ race, results, category, config, overlay, sta
 
     const getSprintHeader = (key: string) => {
         const sprint = activeSegments.find(s => s.key === key || `${s.id}_${s.count}` === key || s.id === key);
-        if (sprint) return `${sprint.name} #${sprint.count}`;
+        if (sprint) return sprintResultLabel(sprint);
         
         if (race.sprints) {
             const globalSprint = race.sprints.find(s => s.key === key || `${s.id}_${s.count}` === key || s.id === key);
-            if (globalSprint) return `${globalSprint.name} #${globalSprint.count}`;
+            if (globalSprint) return sprintResultLabel(globalSprint);
         }
         return key;
     };

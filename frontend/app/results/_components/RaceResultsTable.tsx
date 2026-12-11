@@ -14,6 +14,9 @@ import DualRecordingStatusBadge from '@/components/DualRecordingStatusBadge';
 import PublicWeightVerificationStatusBadge from '@/components/PublicWeightVerificationStatusBadge';
 import DualRecordingResultModal from '@/components/DualRecordingResultModal';
 import DeclassifiedBadge, { isRiderDeclassified } from '@/components/DeclassifiedBadge';
+import RideBadges from '@/components/RideBadges';
+import { badgesByZwiftId } from '@/lib/rideBadges';
+import type { RideStatsCategory } from '@/types/rideStats';
 import type { User } from 'firebase/auth';
 import { API_URL } from '@/lib/api';
 import type { DualRecordingResult } from '@/hooks/useDualRecording';
@@ -44,6 +47,8 @@ interface Props {
     hideRaceSelector?: boolean;
     getRaceOptionLabel?: (race: Race) => string;
     eventContextLabel?: string;
+    /** Ride stats for the shown category; adds Frontsvin/Hjulslikker/Wattmonster badges. */
+    rideStats?: RideStatsCategory | null;
 }
 
 export default function RaceResultsTable({
@@ -70,7 +75,10 @@ export default function RaceResultsTable({
     hideRaceSelector = false,
     getRaceOptionLabel,
     eventContextLabel,
+    rideStats,
 }: Props) {
+    const rideBadges = badgesByZwiftId(rideStats);
+    const rideStatsByZwiftId = new Map((rideStats?.riders ?? []).filter((r) => r.zwiftId).map((r) => [r.zwiftId as string, r]));
     const [drModal, setDrModal] = useState<{ name: string; verification: DualRecordingVerification; zwiftId: string } | null>(null);
     const [drDetailResult, setDrDetailResult] = useState<DualRecordingResult | null>(null);
     const [drDetailLoading, setDrDetailLoading] = useState(false);
@@ -227,6 +235,10 @@ export default function RaceResultsTable({
                                             <span className="inline-flex items-center">
                                                 {rider.name}
                                                 <DeclassifiedBadge show={isDeclassified} />
+                                                <RideBadges
+                                                    badges={rideBadges.get(rider.zwiftId)}
+                                                    rider={rideStatsByZwiftId.get(rider.zwiftId)}
+                                                />
                                             </span>
                                         </td>
                                         <td className="px-4 py-3 text-muted-foreground">{rider.club || clubByZwiftId?.get(rider.zwiftId) || '-'}</td>

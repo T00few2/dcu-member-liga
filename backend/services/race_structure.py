@@ -16,6 +16,32 @@ def race_has_results(race: dict | None) -> bool:
     return any(bool(v) for v in results.values())
 
 
+def race_category_labels(race_data: dict[str, Any]) -> list[str]:
+    """Configured result-category keys from the race doc (may be empty)."""
+    cats: list[str] = []
+    mode = str(race_data.get('eventMode') or 'single')
+
+    if mode == 'grouped':
+        for group in race_data.get('raceGroups') or []:
+            for cfg in group.get('categories') or []:
+                c = str(cfg.get('category') or '').strip()
+                if c and c not in cats:
+                    cats.append(c)
+    elif mode == 'multi' or race_data.get('eventConfiguration'):
+        for cfg in race_data.get('eventConfiguration') or []:
+            c = str(cfg.get('customCategory') or '').strip()
+            if c and c not in cats:
+                cats.append(c)
+
+    if not cats:
+        for cfg in race_data.get('singleModeCategories') or []:
+            c = str(cfg.get('category') or '').strip()
+            if c and c not in cats:
+                cats.append(c)
+
+    return cats
+
+
 def template_category_coverage(template: list | None, liga_names: list[str]) -> dict[str, Any]:
     """Every liga name should appear in exactly one template group."""
     counts: dict[str, int] = {n: 0 for n in liga_names}

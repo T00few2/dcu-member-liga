@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getConfiguredSprintsForCategory, resolveSprintColumns } from '@/lib/sprintColumns';
+import { getConfiguredSprintsForCategory, resolveSprintColumns, sprintResultLabel } from '@/lib/sprintColumns';
 import type { SelectedSegment } from '@/types/admin';
 import type { Race } from '@/types/live';
 
@@ -62,5 +62,13 @@ describe('getConfiguredSprintsForCategory', () => {
             '1056322864_1',
             '1056322864_2',
         ]);
+    });
+});
+
+describe('sprintResultLabel', () => {
+    it('keeps race-lap headings and names the optional lead-in', () => {
+        expect(sprintResultLabel({ name: 'Yorkshire Sprint', count: 1, lap: 1 })).toBe('Yorkshire Sprint #1');
+        expect(sprintResultLabel({ name: 'Yorkshire Sprint', count: 0, lap: 0 })).toBe('Yorkshire Sprint (leadin)');
+        expect(sprintResultLabel({ name: 'Acropolis Sprint', count: 1, lap: 0 })).toBe('Acropolis Sprint #1');
     });
 });

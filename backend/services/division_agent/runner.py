@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from services import predictor_service as ps
+from services import velo_predictor as vp
 from services.division_agent import assess as assess_mod
 from services.division_agent import decide, evidence, proposals, queue, triage
 
@@ -18,29 +19,54 @@ WAIT_FOR_STRAVA_MINUTES = 15
 MAX_ATTEMPTS = 20
 
 
-def scan(db: Any, *, participants: list[dict] | None = None) -> int:
-    """Queue every rider who needs a look and has no open or already-decided proposal."""
+def scan(db: Any, *, participants: list[dict] | None = None, stats: dict | None = None) -> int:
+    """Queue every rider the review filter selects. Pending agent proposals of riders outside
+    the filter are closed ("Outside the review filter"); appeals are never touched.
+    Returns how many riders were queued; `stats`, if given, also gets `closed`."""
     settings = ps.division_agent_settings(db)
     if not settings["enabled"]:
         return 0
     rows = participants if participants is not None else ps.load_participants(db)
     existing = proposals.all_proposals(db)
     queued_ids = {str(e.get("zwiftId")) for e in queue.entries(db)}
-    count = 0
+    count = closed = 0
     for row in rows:
         zid = str(row.get("zwiftId") or "")
-        if not zid or zid in queued_ids:
+        if not zid:
             continue
-        has_pending = any(p.get("status") == "pending" and not proposals.is_appeal(p)
-                          for p in proposals.for_rider(existing, zid))
-        # Riders with a pending proposal are re-checked too: new data refreshes the card, and
-        # a rider who no longer needs a change gets the stale card superseded. Unchanged
-        # evidence is "handled" without a Claude call or a Strava fetch.
-        if not triage.needs_review(row, settings) and not has_pending:
+        if not triage.needs_review(row, settings):
+            closed += proposals.supersede_pending(db, zid, existing, note=proposals.OUTSIDE_FILTER_NOTE)
             continue
+        if zid in queued_ids:
+            continue
+        # Riders with a pending proposal are re-checked too: new data refreshes the card.
+        # Unchanged evidence is "handled" without a Claude call or a Strava fetch.
         queue.enqueue(db, zid, "scan")
         count += 1
+    if stats is not None:
+        stats["closed"] = closed
     return count
+
+
+def filter_preview(rows: list[dict], settings: dict, existing: list[dict]) -> dict:
+    """Counts for the admin page while choosing a filter; writes nothing."""
+    by_reason = {r: 0 for r in triage.REASONS}
+    in_group = matching = pending_outside = 0
+    for row in rows:
+        zid = str(row.get("zwiftId") or "")
+        if not zid:
+            continue
+        m = triage.matches(row, settings)
+        in_group += 1 if m["inGroup"] else 0
+        if m["reasons"]:
+            matching += 1
+            for r in m["reasons"]:
+                by_reason[r] += 1
+        else:
+            pending_outside += sum(1 for p in proposals.for_rider(existing, zid)
+                                   if p.get("status") == "pending" and proposals.agent_may_close(p))
+    return {"total": len([r for r in rows if r.get("zwiftId")]), "inGroup": in_group, "matching": matching,
+            "byReason": by_reason, "pendingOutside": pending_outside}
 
 
 def process_rider(
@@ -54,13 +80,19 @@ def process_rider(
     client_factory: Callable[[], Any] = assess_mod.client_from_env,
     dry_run: bool = False,
     existing: list[dict] | None = None,
+    force_reasons: list[str] | None = None,
+    requested_by: str | None = None,
 ) -> dict:
     """Review one rider. Returns `{outcome, proposal?, evidence?}` (outcome: proposed |
-    no_change | not_needed | handled). Raises `evidence.WaitingForStrava`."""
+    no_change | not_needed | handled). Raises `evidence.WaitingForStrava`.
+
+    `force_reasons` reviews the rider for those reasons whatever the filter says (an admin
+    pressed "Check now" in the struggling list). A proposal from it is the admin's request
+    (`requested_by`), so a later scan does not close it as outside the filter."""
     model, _rows, categories = model_bundle
     known = existing if existing is not None else proposals.all_proposals(db)
     zid = str(row["zwiftId"])
-    reasons = triage.needs_review(row, settings)
+    reasons = list(force_reasons) if force_reasons else triage.needs_review(row, settings)
     if not reasons:
         if not dry_run:
             proposals.supersede_pending(db, zid, known)
@@ -69,7 +101,8 @@ def process_rider(
     user_data = (snap.to_dict() or {}) if getattr(snap, "exists", False) else {}
     days = model.config.stravaWindowDays if model is not None else 90
     curve = evidence.strava_curve(db, row, days, strava_service=strava_service, compute_curve=compute_curve)
-    ev = evidence.gather(row, user_data, model=model, categories=categories, curve_entry=curve, reasons=reasons)
+    ev = evidence.gather(row, user_data, model=model, categories=categories, curve_entry=curve, reasons=reasons,
+                         min_rides=settings["minZwiftRides"])
     fp = evidence.fingerprint(ev)
     if not dry_run and proposals.already_handled(known, zid, fp):
         return {"outcome": "handled", "evidence": ev}
@@ -86,7 +119,7 @@ def process_rider(
     data = {
         "zwiftId": str(row["zwiftId"]),
         "name": row.get("name") or "",
-        "origin": "agent",
+        "origin": "admin" if force_reasons else "agent",
         "reasons": reasons,
         "currentCategory": ev["currentCategory"],
         "proposedCategory": result["proposedCategory"],
@@ -105,6 +138,8 @@ def process_rider(
         "movePreview": None,
         "evidenceFingerprint": fp,
     }
+    if force_reasons:
+        data["requestedBy"] = requested_by or "an admin"
     if ev["locked"] and result["proposedCategory"] and result["proposedCategory"] != ev["currentCategory"]:
         data["movePreview"] = _move_preview(db, row, user_data, result["proposedCategory"])
     if dry_run:
@@ -139,7 +174,37 @@ def rider_evidence(db: Any, row: dict, user_data: dict, bundle: tuple, settings:
         logger.warning("division agent: cached curve read failed for %s: %s", row.get("zwiftId"), exc)
         curve = None
     reasons = triage.needs_review(row, settings) or ["appeal"]
-    return evidence.gather(row, user_data, model=model, categories=categories, curve_entry=curve, reasons=reasons)
+    return evidence.gather(row, user_data, model=model, categories=categories, curve_entry=curve, reasons=reasons,
+                           min_rides=settings["minZwiftRides"])
+
+
+def struggling_riders(rows: list[dict], settings: dict, categories: Any, existing: list[dict]) -> list[dict]:
+    """Every rider who keeps finishing at the back of their division, by the filter's
+    thresholds, whether or not the "struggling" reason is ticked. For the admin list."""
+    flt = triage.normalize_filter(settings.get("reviewFilter"))
+    out = []
+    for row in rows:
+        zid = str(row.get("zwiftId") or "")
+        if not zid or not triage.is_struggling(row, flt):
+            continue
+        league = row["league"]
+        division = (league.get("divisions") or [None])[0]
+        pending = next((p for p in proposals.for_rider(existing, zid) if p.get("status") == "pending"), None)
+        out.append({
+            "zwiftId": zid,
+            "name": row.get("name") or "",
+            "club": row.get("club") or "",
+            "division": division,
+            "league": league,
+            "velo": {"current": vp.to_float(row.get("rating")),
+                     "max30": vp.to_float(row.get("max30Rating"))},
+            "zwiftActivityCount": row.get("zwiftActivityCount"),
+            **evidence.held_up(row, division, categories, settings["minZwiftRides"]),
+            "pendingProposal": {"id": pending.get("id"), "proposedCategory": pending.get("proposedCategory")}
+            if pending else None,
+        })
+    out.sort(key=lambda r: (not r["heldUp"], -(r["league"].get("medianPercentile") or 0)))
+    return out
 
 
 def file_appeal(
@@ -287,6 +352,8 @@ def status(db: Any) -> dict:
     return {
         "enabled": settings["enabled"],
         "autoReply": settings["autoReply"],
+        "reviewFilter": settings["reviewFilter"],
+        "minZwiftRides": settings["minZwiftRides"],
         "queued": len(entries),
         "waiting": waiting,
         "pending": pending,

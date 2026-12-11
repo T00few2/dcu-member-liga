@@ -170,7 +170,8 @@ class ClubKitUnpinRequest(BaseModel):
 
 class StageRaceCreateRequest(BaseModel):
     name: str
-    seasonClass: Literal['tour', 'monument', 'wt_classic']
+    seasonClass: Literal['tour', 'monument', 'wt_classic', 'special']
+    divisionRating: Literal['league', 'velo2'] = 'league'
     bestRacesCount: int = 1
 
     @field_validator('name')
@@ -193,7 +194,8 @@ class StageRaceCreateRequest(BaseModel):
 
 class StageRaceUpdateRequest(BaseModel):
     name: str | None = None
-    seasonClass: Literal['tour', 'monument', 'wt_classic'] | None = None
+    seasonClass: Literal['tour', 'monument', 'wt_classic', 'special'] | None = None
+    divisionRating: Literal['league', 'velo2'] | None = None
     bestRacesCount: int | None = None
 
     @field_validator('bestRacesCount')
@@ -272,6 +274,19 @@ class UpdateConsentsRequest(BaseModel):
 
 class DualRecordingOptInRequest(BaseModel):
     enabled: bool
+
+    model_config = ConfigDict(extra='ignore')
+
+
+class DualRecordingMethodRequest(BaseModel):
+    method: str
+
+    @field_validator('method')
+    @classmethod
+    def _method_known(cls, value: str) -> str:
+        if value not in {'direct', 'strava', 'upload'}:
+            raise ValueError('method must be direct, strava, or upload')
+        return value
 
     model_config = ConfigDict(extra='ignore')
 

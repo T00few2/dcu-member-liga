@@ -36,6 +36,13 @@ interface Participant {
   rating: number | string;
   max30Rating: number | string;
   max90Rating: number | string;
+  /** vELO2 (ZwiftRacing's new rating); null when the rider has none yet. */
+  velo2Rating?: number | null;
+  velo2Max30Rating?: number | null;
+  velo2Category?: string | null;
+  /** 1 = Diamond … 10 = Copper, for velo2Category. */
+  velo2CategoryRank?: number | null;
+  velo2WomensCategory?: string | null;
   phenotype: string;
   racingScore: number | string;
   weightInGrams?: number | string;
@@ -65,6 +72,8 @@ type SortColumn =
   | 'velo'
   | 'veloMax30'
   | 'veloMax90'
+  | 'velo2'
+  | 'velo2Category'
   | 'phenotype';
 
 type SortDirection = 'asc' | 'desc';
@@ -81,11 +90,21 @@ const COLUMN_HELP: Partial<Record<SortColumn, string>> = {
     'Den kategori rytteren rent faktisk kører i. Den følger Liga Kat (max30), indtil den '
     + 'overskrives – rytteren vælger selv en højere kategori, en admin rykker op, eller '
     + 'kategorien låses efter første ligaløb. ! = i grace-zonen, !! = over grace-grænsen.',
+  velo2:
+    'vELO2 er ZwiftRacing.apps nye rating (skala ca. 0–1000). Bruges kun til special-events.',
+  velo2Category:
+    'Rytterens vELO2-kategori (bedste fra de sidste 30 dage, ellers den nuværende), Diamond til Copper. '
+    + 'Den bestemmer divisionen i special-events med vELO2-divisioner.',
   ligaKatMax30:
     'Den liga-kategori rytterens nuværende max30-vELO svarer til – altså hvor rytteren '
     + 'ville blive placeret i dag. Kan afvige fra den tildelte Liga Kat, fordi den låses '
     + 'efter første ligaløb.',
 };
+
+/** Diamond (1) -> -1, so a descending sort puts Diamond first; no category sorts last. */
+function velo2CategorySortValue(rank?: number | null): number {
+  return typeof rank === 'number' && Number.isFinite(rank) ? -rank : -Infinity;
+}
 
 function getNumericValue(value: number | string | null | undefined): number | null {
   if (value === undefined || value === null || value === '' || value === 'N/A') {
@@ -135,6 +154,8 @@ function getSortValue(p: Participant, col: SortColumn, powerUnit: PowerUnit): st
     case 'velo': return p.rating !== 'N/A' ? Number(p.rating) : -Infinity;
     case 'veloMax30': return p.max30Rating !== 'N/A' ? Number(p.max30Rating) : -Infinity;
     case 'veloMax90': return p.max90Rating !== 'N/A' ? Number(p.max90Rating) : -Infinity;
+    case 'velo2': return getNumericValue(p.velo2Rating) ?? -Infinity;
+    case 'velo2Category': return velo2CategorySortValue(p.velo2CategoryRank);
     case 'phenotype': return p.phenotype !== 'N/A' ? p.phenotype?.toLowerCase() ?? '' : '';
     default: return '';
   }
@@ -370,6 +391,12 @@ function ParticipantsPageContent() {
                 <th {...thProps('veloMax90', NUMERIC_COLUMN)}>
                   vELO max90 <SortIcon active={sortCol === 'veloMax90'} direction={sortDir} />
                 </th>
+                <th {...thProps('velo2', NUMERIC_COLUMN)}>
+                  vELO2 <SortIcon active={sortCol === 'velo2'} direction={sortDir} />
+                </th>
+                <th {...thProps('velo2Category')}>
+                  vELO2 Kat <SortIcon active={sortCol === 'velo2Category'} direction={sortDir} />
+                </th>
                 <th {...thProps('zftp', NUMERIC_COLUMN)}>
                   zFTP <SortIcon active={sortCol === 'zftp'} direction={sortDir} />
                 </th>
@@ -397,7 +424,7 @@ function ParticipantsPageContent() {
             <tbody className="divide-y divide-border">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={18} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={20} className="px-3 py-8 text-center text-muted-foreground">
                     {search || ligaKatFilter || raceFilter ? 'Ingen deltagere matcher søgningen.' : 'Ingen deltagere fundet endnu.'}
                   </td>
                 </tr>
@@ -448,6 +475,20 @@ function ParticipantsPageContent() {
                     </td>
                     <td className={`px-3 py-3 font-mono text-muted-foreground whitespace-nowrap ${NUMERIC_COLUMN}`}>
                       {p.max90Rating !== 'N/A' ? Math.round(Number(p.max90Rating)) : '-'}
+                    </td>
+                    <td
+                      className={`px-3 py-3 font-mono font-medium text-card-foreground whitespace-nowrap ${NUMERIC_COLUMN}`}
+                      title={getNumericValue(p.velo2Max30Rating) !== null ? `max30: ${Math.round(Number(p.velo2Max30Rating))}` : undefined}
+                    >
+                      {getNumericValue(p.velo2Rating) !== null ? Math.round(Number(p.velo2Rating)) : '-'}
+                    </td>
+                    <td
+                      className="px-3 py-3 whitespace-nowrap text-card-foreground"
+                      title={[
+                        p.velo2WomensCategory ? `kvinder: ${p.velo2WomensCategory}` : '',
+                      ].filter(Boolean).join(' · ') || undefined}
+                    >
+                      {p.velo2Category || '-'}
                     </td>
                     <td className={`px-3 py-3 font-mono text-card-foreground whitespace-nowrap ${NUMERIC_COLUMN}`}>
                       {formatPower(p.zftp, p, powerUnit)}

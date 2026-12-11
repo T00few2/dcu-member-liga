@@ -40,6 +40,8 @@ interface RaceFormProps {
     onSave: (e: React.FormEvent) => void;
     categoryOptions?: string[];
     onResetGroupsFromTemplate?: () => void;
+    /** Extra fields under the basic fields (the special-event picker). */
+    specialEventField?: React.ReactNode;
 }
 
 interface RouteProfileSegment {
@@ -85,6 +87,7 @@ export default function RaceForm({
     onSave,
     categoryOptions = [],
     onResetGroupsFromTemplate,
+    specialEventField,
 }: RaceFormProps) {
     const [loadingRouteProfile, setLoadingRouteProfile] = useState(false);
     const [savingRouteProfile, setSavingRouteProfile] = useState(false);
@@ -116,6 +119,10 @@ export default function RaceForm({
             const data = await res.json();
             if (!res.ok) {
                 setSyncMessage(data.message || 'Sync failed');
+                return;
+            }
+            if (data.noZwiftEvent) {
+                setSyncMessage(`No Zwift event yet: updated the division on ${data.divisionsUpdated ?? 0} signup(s).`);
                 return;
             }
             const parts = [
@@ -309,6 +316,7 @@ export default function RaceForm({
             <form onSubmit={onSave} className="space-y-6">
                 {/* Basic Info */}
                 <RaceBasicFields />
+                {specialEventField}
 
                 {/* Route Selection */}
                 <RaceRouteSelector routes={routes} />

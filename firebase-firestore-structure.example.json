@@ -81,6 +81,38 @@
       ]
     }
   ],
+  "race_draft_stats": [
+    {
+      "_id": "race_doc_example_001",
+      "raceId": "race_doc_example_001",
+      "lastSampleAt": 1779302400.0,
+      "updatedAt": "2026-05-20T19:40:00+00:00",
+      "sampleCount": 812,
+      "intervalSec": 3.0,
+      "subgroupCategories": {
+        "1234567890": ["Diamond"]
+      },
+      "subgroupStarts": {
+        "1234567890": 1779300000.0
+      },
+      "riders": {
+        "00000000-0000-0000-0000-000000000001": {
+          "zwiftId": "100001",
+          "name": "Example Rider",
+          "subgroupId": "1234567890",
+          "profileCategory": "Diamond",
+          "finished": true,
+          "lastAsOf": 1779302399.5,
+          "sampledSec": 2410.0,
+          "draftJ": 151200.0,
+          "powerJ": 693000.0,
+          "groupSec": 2100.0,
+          "frontSec": 312.0,
+          "frontJ": 104500.0
+        }
+      }
+    }
+  ],
   "liveRaceState": [
     {
       "_id": "active",
@@ -125,7 +157,7 @@
         "watts5s": false, "watts1m": false, "watts5m": false, "watts20m": false,
         "compound5s": false, "compound1m": false, "compound5m": true, "compound20m": false
       },
-      "divisionAgent": { "minZwiftRides": 15, "enabled": true, "assessModel": "claude-haiku-5-5", "maxPerRun": 8, "chatModel": "claude-haiku-5-5", "autoReply": false },
+      "divisionAgent": { "minZwiftRides": 15, "enabled": true, "assessModel": "claude-haiku-5-5", "maxPerRun": 8, "chatModel": "claude-haiku-5-5", "autoReply": false, "reviewFilter": { "newSignupsDays": 30, "onlyUnlocked": true, "onlyWithStrava": false, "skipAdminPlaced": true, "reasons": ["no_velo", "no_max30", "few_rides", "struggling"], "strugglingMinRaces": 3, "strugglingPercentile": 0.8, "strugglingShare": 0.75 } },
       "ligaCategories": [
         { "name": "Diamond", "upper": null, "requiresVerification": true, "color": "#b9f2ff" },
         { "name": "Ruby", "upper": 2200, "requiresVerification": true, "color": "#ff4e6a" },
@@ -291,6 +323,29 @@
       "resultsPhase": "provisional",
       "standings": {},
       "updatedAt": "2026-07-01T12:00:00+00:00"
+    },
+    {
+      "_id": "stage_race_example_special",
+      "schemaVersion": 1,
+      "name": "Example Special",
+      "seasonClass": "special",
+      "divisionRating": "velo2",
+      "divisions": [
+        { "name": "A", "velo2Categories": ["Diamond"] },
+        { "name": "B", "velo2Categories": ["Ruby"] },
+        { "name": "C", "velo2Categories": ["Emerald"] },
+        { "name": "D", "velo2Categories": ["Sapphire"] },
+        { "name": "E", "velo2Categories": ["Amethyst"] },
+        { "name": "F", "velo2Categories": ["Platinum"] },
+        { "name": "G", "velo2Categories": ["Gold"] },
+        { "name": "H", "velo2Categories": ["Silver"] },
+        { "name": "I", "velo2Categories": ["Bronze", "Copper"] }
+      ],
+      "divisionsConfirmed": false,
+      "bestRacesCount": 2,
+      "resultsPhase": "provisional",
+      "standings": {},
+      "updatedAt": "2026-12-01T12:00:00+00:00"
     }
   ],
   "policies": [
@@ -373,7 +428,9 @@
             "finishPoints": 20,
             "sprintPoints": 5,
             "totalPoints": 25,
-            "raceStatus": "FIN"
+            "raceStatus": "FIN",
+            "avgWatts": 287,
+            "powerType": "POWER_METER"
           }
         ],
         "Ruby": [
@@ -440,7 +497,8 @@
               "name": "Mayan Mountainside KOM",
               "direction": "forward",
               "lap": 1,
-              "count": 1
+              "count": 1,
+              "marker": "climb"
             }
           ]
         }
@@ -468,6 +526,43 @@
       "_id": "zwift_oauth_state_example_001",
       "uid": "auth_uid_example_001",
       "createdAt": "2026-03-14T10:05:00+00:00"
+    },
+    {
+      "_id": "zwift_oauth_state_example_002",
+      "mode": "signin",
+      "intent": "register",
+      "createdAt": "2026-03-14T10:06:00+00:00"
+    }
+  ],
+  "zwift_login_codes": [
+    {
+      "_id": "zwift_login_code_example_001",
+      "uid": "zwift_100002",
+      "intent": "register",
+      "createdAt": "2026-03-14T10:06:30+00:00",
+      "expiresAt": "2026-03-14T10:08:30+00:00"
+    }
+  ],
+  "zoho_pending_unsubscribes": [
+    {
+      "_id": "REDACTED_SHA256_OF_EMAIL",
+      "email": "old.address@example.com",
+      "userDocId": "100001",
+      "createdAt": "2026-03-14T10:08:00+00:00",
+      "attempts": 1,
+      "lastAttemptAt": "2026-03-14T10:08:01+00:00"
+    }
+  ],
+  "email_verifications": [
+    {
+      "_id": "zwift_100002",
+      "email": "rider@example.com",
+      "codeHash": "REDACTED_SHA256_HASH",
+      "expiresAt": "2026-03-14T10:22:00+00:00",
+      "attempts": 0,
+      "lastSentAt": "2026-03-14T10:07:00+00:00",
+      "sendWindowStart": "2026-03-14T10:07:00+00:00",
+      "sendCount": 1
     }
   ],
   "zwift_tokens": [
@@ -549,9 +644,12 @@
       "zwiftUserId": "fdddaae1-1015-4bf4-8aaa-7d9e0d7e4ead",
       "name": "User Example",
       "email": "user@example.com",
+      "emailVerified": true,
+      "emailVerifiedAt": "2026-03-14T10:08:00+00:00",
       "club": "Danish Zwift Racers",
       "welcomeSeen": true,
       "dualRecordingOptIn": false,
+      "dualRecordingMethod": "strava",
       "drReportSeenAt": "2026-05-24T14:54:08+00:00",
       "swReportSeenAt": "2026-05-24T14:54:08+00:00",
       "gwReportSeenAt": "2026-05-24T14:54:08+00:00",
@@ -638,6 +736,12 @@
         "max30Rating": 2033.1,
         "max90Rating": 2033.1,
         "phenotype": "All-Rounder",
+        "velo2Rating": 812.4,
+        "velo2Category": "Ruby",
+        "velo2CategoryNumber": 2,
+        "velo2Max30Rating": 818.0,
+        "velo2Max30Category": "Ruby",
+        "velo2WomensCategory": null,
         "updatedAt": "2026-03-14T04:26:58+00:00"
       },
       "ligaCategory": {
@@ -708,6 +812,7 @@
       "registration": {
         "status": "complete",
         "cocAccepted": true,
+        "completedAt": "2026-02-04T10:00:00+00:00",
         "dataPolicy": {
           "version": "2026-02-04",
           "acceptedAt": "2026-03-04T22:21:43+00:00"
@@ -716,6 +821,34 @@
           "version": "2026-02-03",
           "acceptedAt": "2026-03-04T22:21:43+00:00"
         }
+      }
+    }
+  ],
+  "dualRecordings": [
+    {
+      "_id": "100001",
+      "zwiftId": "100001",
+      "raceId": "race_doc_example_001",
+      "source": "direct",
+      "status": "awaiting_results",
+      "startedAt": "2026-05-20T17:00:00+00:00",
+      "uploadedAt": "2026-05-20T17:40:00+00:00",
+      "durationSec": 2400,
+      "avgPower": 214.5,
+      "avgCadence": 88.0,
+      "avgHr": 152.0,
+      "powerCoveragePct": 99.2,
+      "sampleCount": 2400,
+      "streamBlobPath": "dual-recordings/race_doc_example_001/100001/20260520T174000Z.json.gz",
+      "streamHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "devices": {
+        "powerMeter": "Power meter",
+        "heartRate": "Heart rate strap",
+        "trainer": "Trainer"
+      },
+      "trainer": {
+        "name": "Trainer",
+        "avgWatts": 210.0
       }
     }
   ],
@@ -728,6 +861,7 @@
       "name": "User Example",
       "club": "Example Club",
       "ligaCategory": "Ruby",
+      "divisionRating": "league",
       "status": "pending",
       "signedUpAt": "2026-05-19T18:30:00+00:00",
       "zwiftRegisteredAt": null,
@@ -828,9 +962,74 @@
       "activityCount": 23,
       "indoorCount": 9,
       "outdoorCount": 14,
+      "curveOutdoorRace": { "w5": 880.0, "w15": 770.0, "w30": 610.0, "w60": 465.0, "w120": 388.0, "w300": 329.0, "w1200": 281.0 },
+      "outdoorRaceCount": 2,
+      "version": 2,
+      "historyFrom": "2026-06-01T18:20:00+00:00",
       "split": true,
       "windows": [30, 60, 90],
       "computedAt": "2026-11-02T18:20:00+00:00"
+    }
+  ],
+  "strava_activity_efforts": [
+    {
+      "_id": "100001",
+      "userDocId": "100001",
+      "historyFrom": "2026-06-01T18:20:00+00:00",
+      "updatedAt": "2026-11-02T18:20:00+00:00",
+      "version": 2,
+      "rides": {
+        "9000000001": {
+          "startDate": "2026-10-28T17:00:00Z", "indoor": true, "race": false,
+          "efforts": { "w5": 860.0, "w15": 760.0, "w30": 640.0, "w60": 455.0, "w120": 380.0, "w300": 318.0, "w1200": 268.0 }
+        },
+        "9000000002": {
+          "startDate": "2026-09-13T08:00:00Z", "indoor": false, "race": true,
+          "efforts": { "w5": 905.0, "w15": 780.0, "w30": 620.0, "w60": 470.0, "w120": 390.0, "w300": 330.0, "w1200": 281.0 }
+        }
+      }
+    }
+  ],
+  "predictor_snapshots": [
+    {
+      "_id": "2026-10-19",
+      "capturedAt": "2026-10-19T04:05:00+00:00",
+      "riders": {
+        "100001": { "weightInGrams": 75000.0, "cp5s": 880.0, "cp1min": 460.0, "cp5min": 320.0, "cp20min": 270.0, "rating": 1630.2, "max30Rating": 1640.0, "zwiftActivityCount": 22.0 }
+      }
+    }
+  ],
+  "predictor_observations": [
+    {
+      "_id": "race_doc_example_001",
+      "raceId": "race_doc_example_001",
+      "raceStart": "2026-10-21T17:00:00+00:00",
+      "builtAt": "2026-10-22T06:10:00+00:00",
+      "pending": 0,
+      "riders": {
+        "100001": {
+          "zwiftId": "100001",
+          "division": "Sapphire",
+          "rank": 4,
+          "fieldSize": 18,
+          "percentile": 0.176,
+          "performanceVelo": 1612.5,
+          "veloBefore": 1630.2,
+          "weightKg": 75.0,
+          "weightSource": "snapshot",
+          "zwift": { "weightKg": 75.0, "wkg5s": 11.73, "wkg1m": 6.13, "wkg5m": 4.27, "wkg20m": 3.6, "racingScore": 0.0 },
+          "strava": {
+            "90": {
+              "curve": { "w5": 905.0, "w60": 470.0, "w300": 330.0, "w1200": 281.0 },
+              "curveIndoor": { "w5": 860.0, "w60": 455.0, "w300": 318.0, "w1200": 268.0 },
+              "curveOutdoor": { "w5": 905.0, "w60": 470.0, "w300": 330.0, "w1200": 281.0 },
+              "curveOutdoorRace": { "w5": 905.0, "w60": 470.0, "w300": 330.0, "w1200": 281.0 },
+              "activityCount": 21, "indoorCount": 8, "outdoorCount": 13, "outdoorRaceCount": 2, "split": true
+            }
+          },
+          "stravaPending": false
+        }
+      }
     }
   ],
   "predictor_tuning_runs": [
@@ -894,6 +1093,35 @@
       "movePreview": null,
       "evidenceFingerprint": "0123456789abcdef",
       "createdAt": "2026-11-04T08:00:00+00:00"
+    },
+    {
+      "_id": "example_proposal_002",
+      "id": "example_proposal_002",
+      "zwiftId": "1000002",
+      "name": "Example Rider Two",
+      "status": "pending",
+      "origin": "admin",
+      "reasons": ["admin"],
+      "requestedBy": "Example Admin",
+      "requestedCategory": "Silver",
+      "currentCategory": "Gold",
+      "proposedCategory": "Silver",
+      "suggestedCategory": "Gold",
+      "predictedVelo": 1060,
+      "source": "strava",
+      "confidence": "low",
+      "flags": ["few_strava_rides"],
+      "evidence": { "reasons": ["few_rides"], "currentCategory": "Gold", "locked": false, "flags": ["few_strava_rides"], "divisions": ["Gold", "Silver"] },
+      "adminRationale": "Requested by Example Admin in the Discord admin channel: returning from injury.",
+      "riderExplanation": "",
+      "author": "admin",
+      "model": null,
+      "usage": null,
+      "locked": false,
+      "movePreview": null,
+      "evidenceFingerprint": "fedcba9876543210",
+      "discord": { "adminChat": true, "adminThreadId": "1300000000000000002", "adminMessageId": "1300000000000000003", "adminChannelId": "1300000000000000002" },
+      "createdAt": "2026-11-05T10:00:00+00:00"
     }
   ],
   "division_reply_drafts": [
@@ -913,6 +1141,25 @@
       "createdAt": "2026-11-05T09:00:00+00:00"
     }
   ],
+  "bot_unanswered_questions": [
+    {
+      "_id": "example_unanswered",
+      "id": "example_unanswered",
+      "question": "Må jeg køre på mountainbike?",
+      "key": "må jeg køre på mountainbike",
+      "missing": "Nothing about bike types in the guide",
+      "threadId": "100000000000000010",
+      "guildId": "100000000000000020",
+      "discordUserId": "100000000000000001",
+      "zwiftId": null,
+      "status": "resolved",
+      "createdAt": "2026-11-05T16:00:00+00:00",
+      "resolvedBy": "discord:Admin",
+      "resolvedAt": "2026-11-05T16:20:00+00:00",
+      "note": "Added to the equipment section",
+      "discord": { "adminMessageId": "100000000000000030", "adminUpdated": true }
+    }
+  ],
   "division_conversations": [
     {
       "_id": "1300000000000000001",
@@ -928,7 +1175,7 @@
     }
   ],
   "division_chat_limits": [
-    { "_id": "1200000000000000001", "hour": "2026-11-05T09", "count": 1 }
+    { "_id": "1200000000000000001", "day": "2026-11-05", "count": 1 }
   ],
   "discord_oauth_states": [
     {
@@ -966,7 +1213,12 @@
         "ridgeLambda": 0.1,
         "stravaWindowDays": 60,
         "stravaPowerScale": { "wkg5s": 1.0, "wkg1m": 1.02, "wkg5m": 1.04, "wkg20m": 1.05 },
-        "minStravaActivities": 3
+        "minStravaActivities": 3,
+        "trainingMinRides": 0,
+        "outdoorRaceScale": { "wkg5s": 1.0, "wkg1m": 1.0, "wkg5m": 1.01, "wkg20m": 1.02 },
+        "targetSource": "velo_or_league",
+        "strictPointInTime": false,
+        "indoorFirstMinRides": 5
       },
       "history": [
         {

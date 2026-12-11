@@ -10,6 +10,17 @@ from extensions import db, stats_queue
 from services.division_agent import queue as division_queue
 from services.category_engine import ZR_CATEGORIES, assignment_floor_category, cats_from_defs, serialize_liga_category
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
+from services.results.special_races import velo2_category
+from services.special_divisions import rider_special_divisions
+
+
+def _safe_special_divisions(user_data: dict) -> dict:
+    """Never let a special-event lookup break the profile."""
+    try:
+        return rider_special_divisions(db, user_data)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Special divisions lookup failed: %s", exc)
+        return {}
 from services.policy_store import (
     POLICY_DATA_POLICY,
     POLICY_PUBLIC_RESULTS,
@@ -44,6 +55,8 @@ from services.request_models import (
     parse_body,
 )
 from routes.users import users_bp
+from services import email_change, email_verification
+from utils.email_sender import EmailConfigError, EmailSendError, send_plain_email
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +98,8 @@ def get_profile():
                             "discordUsername": ((shell_data.get("connections") or {}).get("discord") or {}).get(
                                 "username"),
                             "zwiftConnected": bool(shell_conn.get("connected")),
+                            "email": shell_data.get("email"),
+                            "emailVerified": bool(shell_data.get("emailVerified")),
                             "requiredDataPolicyVersion": policy_meta.get(POLICY_DATA_POLICY, {}).get(
                                 "requiredVersion"
                             ),
@@ -140,6 +155,8 @@ def get_profile():
                     "trainer": user.trainer,
                     "stravaConnected": bool(user._data.get("connections", {}).get("strava")),
                     "zwiftConnected": bool(user._data.get("connections", {}).get("zwift")),
+                    "email": user._data.get("email"),
+                    "emailVerified": bool(user._data.get("emailVerified")),
                     # Linked Discord account (for the help-channel bot); username only.
                     "discordUsername": ((user._data.get("connections", {}) or {}).get("discord") or {}).get(
                         "username") if (user._data.get("connections", {}) or {}).get("discord") else None,
@@ -157,7 +174,16 @@ def get_profile():
                     "weightVerificationDeadline": user.weight_verification_deadline,
                     "verificationRequests": user.verification_history,
                     "dualRecordingOptIn": bool(user._data.get("dualRecordingOptIn")),
+                    "dualRecordingMethod": (
+                        user._data.get("dualRecordingMethod")
+                        if user._data.get("dualRecordingMethod") in {"direct", "strava", "upload"}
+                        else "strava"
+                    ),
                     "ligaCategory": lc,
+                    # vELO2 category (ZwiftRacing name, e.g. "Sapphire"); None without vELO2.
+                    "velo2Category": velo2_category(user._data),
+                    # Per open vELO2 special event: the rider's division, options and lock state.
+                    "specialDivisions": _safe_special_divisions(user._data),
                 }
             ),
             200,
@@ -165,6 +191,82 @@ def get_profile():
     except Exception as e:
         logger.error("Profile Error: %s", e)
         return jsonify({"message": str(e)}), 500
+
+
+def _signup_email(uid: str, decoded_token: dict) -> str | None:
+    """Email for the rider's profile.
+
+    A verified email on the user doc (Zwift sign-in riders confirm one by code)
+    wins; otherwise use the login provider's email from the ID token (Google).
+    """
+    if db:
+        try:
+            doc_id = resolve_user_doc_id_from_auth_uid(uid) or uid
+            data = db.collection("users").document(str(doc_id)).get().to_dict() or {}
+            if data.get("emailVerified") and data.get("email"):
+                return str(data["email"])
+        except Exception as exc:
+            logger.warning("Could not read user doc email for %s: %s", uid, exc)
+    token_email = decoded_token.get("email")
+    return str(token_email) if token_email else None
+
+
+@users_bp.route("/profile/email/send-code", methods=["POST"])
+def send_email_verification_code():
+    try:
+        decoded_token = verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({"message": e.message}), e.status_code
+    if not db:
+        return jsonify({"message": "Database not available"}), 500
+
+    body = request.get_json(silent=True) or {}
+    try:
+        result = email_verification.send_code(db, decoded_token["uid"], body.get("email"), send_plain_email)
+    except email_verification.EmailVerificationError as e:
+        payload = {"message": e.message, "code": e.code}
+        if e.retry_after:
+            payload["retryAfter"] = e.retry_after
+        return jsonify(payload), e.status_code
+    except (EmailConfigError, EmailSendError) as e:
+        logger.error("Could not send verification email: %s", e)
+        return jsonify({"message": "Vi kunne ikke sende emailen lige nu. Prøv igen senere.", "code": "send_failed"}), 503
+    return jsonify(result), 200
+
+
+@users_bp.route("/profile/email/verify", methods=["POST"])
+def verify_email_code():
+    try:
+        decoded_token = verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({"message": e.message}), e.status_code
+    if not db:
+        return jsonify({"message": "Database not available"}), 500
+
+    uid = decoded_token["uid"]
+    body = request.get_json(silent=True) or {}
+    try:
+        email = email_verification.verify_code(db, uid, body.get("code"))
+    except email_verification.EmailVerificationError as e:
+        return jsonify({"message": e.message, "code": e.code}), e.status_code
+
+    doc_id = str(resolve_user_doc_id_from_auth_uid(uid) or uid)
+    user_ref = db.collection("users").document(doc_id)
+    old_email = (user_ref.get().to_dict() or {}).get("email")
+    user_ref.set(
+        {
+            "email": email,
+            "emailVerified": True,
+            "emailVerifiedAt": firestore.SERVER_TIMESTAMP,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+        },
+        merge=True,
+    )
+    # Large Zoho mailings go to a standing list that is only ever added to, so
+    # take the old address off it (now if possible, else before the next send).
+    if email_change.record_email_change(db, doc_id, old_email, email):
+        email_change.try_process_pending_unsubscribes(db, keep=[email])
+    return jsonify({"email": email, "emailVerified": True}), 200
 
 
 @users_bp.route("/signup", methods=["POST"])
@@ -175,7 +277,6 @@ def signup():
         except AuthzError as e:
             return jsonify({"message": e.message}), e.status_code
         uid = decoded_token["uid"]
-        email = decoded_token.get("email")
 
         body, err = parse_body(SignupRequest, request.get_json(silent=True) or {})
         if err:
@@ -192,6 +293,13 @@ def signup():
         accepted_public_results = body.acceptedPublicResults
         data_policy_version = body.dataPolicyVersion
         public_results_consent_version = body.publicResultsConsentVersion
+
+        email = _signup_email(uid, decoded_token)
+        if not is_draft and not email:
+            return (
+                jsonify({"message": "Bekræft din email for at fuldføre registreringen.", "code": "email_required"}),
+                400,
+            )
 
         if is_draft:
             if not name:
@@ -263,10 +371,11 @@ def signup():
         if db:
             user_data = {
                 "authUid": uid,
-                "email": email,
                 "updatedAt": firestore.SERVER_TIMESTAMP,
                 "zwiftId": zwift_id,
             }
+            if email:
+                user_data["email"] = email
             existing_user = UserService.get_user_by_auth_uid(uid)
             if existing_user:
                 existing_zwift_user_id = (existing_user.to_dict() or {}).get("zwiftUserId")
@@ -314,6 +423,11 @@ def signup():
                     else None
                 )
                 newly_registered = not is_draft and prev_reg_status != "complete"
+                if newly_registered:
+                    # When the rider first completed registration (the division agent's
+                    # "new signups" filter); merge keeps it on later profile saves.
+                    data = {**data, "registration": {**(data.get("registration") or {}),
+                                                     "completedAt": firestore.SERVER_TIMESTAMP}}
                 transaction.set(ref, data, merge=True)
                 return newly_registered
 
@@ -763,6 +877,8 @@ _DR_SUMMARY_KEEP = (
     "ghostWatts",
     "trainerName",
     "source",
+    "recordingSource",
+    "trainerRecording",
     "activityId",
     "stravaActivityId",
     "comparison",
