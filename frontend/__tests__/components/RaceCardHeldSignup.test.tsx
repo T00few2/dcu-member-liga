@@ -42,9 +42,16 @@ function renderCard(status: string, restricted: boolean) {
 
 const AMBER_TITLE = 'Tilmeldt, men du kan ikke køre';
 
+/** The card's left accent: the root element's border-l colour class. */
+function accent(container: HTMLElement): string | undefined {
+    const root = container.firstElementChild as HTMLElement;
+    return root.className.split(/\s+/).find((c) => c.startsWith('border-l-') && c !== 'border-l-4');
+}
+
 describe('RaceCard signup box for restricted riders', () => {
     it('shows a held signup as amber "can\'t race" with the reason', () => {
-        renderCard('held', true);
+        const { container } = renderCard('held', true);
+        expect(accent(container)).toBe('border-l-amber-500');
         expect(screen.getByText(AMBER_TITLE)).toBeInTheDocument();
         expect(screen.getByText(/Du er ikke på Zwift-starten, så længe du er udelukket fra løb/)).toBeInTheDocument();
         expect(screen.queryByText('Du er tilmeldt på Zwift.', { exact: false })).toBeNull();
@@ -52,14 +59,16 @@ describe('RaceCard signup box for restricted riders', () => {
     });
 
     it('shows a restricted rider still on Zwift as amber with the contact-admin message', () => {
-        renderCard('registered', true);
+        const { container } = renderCard('registered', true);
+        expect(accent(container)).toBe('border-l-amber-500');
         expect(screen.getByText(AMBER_TITLE)).toBeInTheDocument();
         expect(screen.getByText(/vi kunne ikke tage dig af Zwift-starten endnu/)).toBeInTheDocument();
         expect(screen.queryByText('Du er tilmeldt på Zwift.', { exact: false })).toBeNull();
     });
 
     it('keeps a normal registered signup green', () => {
-        renderCard('registered', false);
+        const { container } = renderCard('registered', false);
+        expect(accent(container)).toBe('border-l-green-500');
         expect(screen.queryByText(AMBER_TITLE)).toBeNull();
         expect(screen.getByText('Tilmeldt')).toBeInTheDocument();
         expect(screen.getByText(/Du er tilmeldt på Zwift\./)).toBeInTheDocument();

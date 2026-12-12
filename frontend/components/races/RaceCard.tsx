@@ -418,7 +418,9 @@ export default function RaceCard({
         <div
             ref={rootRef}
             className={`bg-card border border-border rounded-lg shadow-sm overflow-hidden mb-6 ${isPast ? 'opacity-75' : ''} ${
-                !isPublicVariant && isRegistered && !isPast && isSignedUp ? 'border-l-4 border-l-green-500' : ''
+                !isPublicVariant && isRegistered && !isPast && isSignedUp
+                    ? (isHeld || stuckOnZwift ? 'border-l-4 border-l-amber-500' : 'border-l-4 border-l-green-500')
+                    : ''
             }`}
         >
             <div className={isPublicVariant ? 'p-4 md:p-5' : 'p-6'}>
