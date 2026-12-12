@@ -352,3 +352,80 @@ def test_signup_reports_registered_when_a_restricted_rider_cannot_leave_the_pen(
     assert result["status"] == "registered"
     assert result["message"] == rs.RESTRICTED_STILL_ON_ZWIFT_MESSAGE
     zwift.batch_register_participants.assert_not_called()
+
+
+def _failed_on_pen() -> dict:
+    """A failed unsignup or half-failed move: status failed, rider still on the pen."""
+    return {**_registered(), "status": "failed", "lastError": "down"}
+
+
+def test_hold_takes_a_failed_signup_off_its_pen_first(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", _failed_on_pen())
+
+    summary = rs.hold_rider_signups("100001")
+
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    assert summary["held"] == [{"raceId": "future", "raceName": "Næste", "fromStatus": "failed"}]
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "held"
+    assert stored["heldFromStatus"] == "failed"
+    assert stored["subgroupId"] == ""
+
+
+def test_hold_keeps_a_failed_signup_on_its_pen_when_zwift_refuses(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", _failed_on_pen())
+    zwift.batch_unregister_participants.return_value = (502, {"message": "still down"})
+
+    summary = rs.hold_rider_signups("100001")
+
+    assert summary["failed"][0]["reason"] == "still down"
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "failed"
+    assert stored["subgroupId"] == "7158672"
+    assert stored["lastError"] == "still down"
+
+
+def test_sync_takes_a_restricted_failed_signup_off_its_pen(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()})
+    fake_db.add_user("100001", _user(**RESTRICTED))
+    fake_db.add_signup("r1", "100001", _failed_on_pen())
+
+    rs.sync_race_signups("r1", include_reroutes=True)
+
+    zwift.batch_register_participants.assert_not_called()
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    assert fake_db.signups["r1"]["100001"].to_dict()["status"] == "held"
+
+
+def test_signup_by_restricted_rider_takes_a_failed_signup_off_its_pen(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_user("100001", _user(**RESTRICTED))
+    fake_db.add_signup("future", "100001", _failed_on_pen())
+
+    result = rs.signup_rider("future", "100001", _user(**RESTRICTED))
+
+    assert result["status"] == "held"
+    zwift.batch_unregister_participants.assert_called_once()
+    zwift.batch_register_participants.assert_not_called()
+    assert fake_db.signups["future"]["100001"].to_dict()["heldFromStatus"] == "failed"
+
+
+def test_signup_by_restricted_rider_keeps_the_real_prior_status(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", {"status": "failed", "zwiftUserId": "uuid-100001", "subgroupId": ""})
+
+    result = rs.signup_rider("future", "100001", _user(**RESTRICTED))
+
+    assert result["status"] == "held"
+    zwift.batch_unregister_participants.assert_not_called()
+    assert fake_db.signups["future"]["100001"].to_dict()["heldFromStatus"] == "failed"
