@@ -582,8 +582,8 @@ export default function RaceCard({
                                             >
                                                 <CheckIcon size={18} />
                                                 <span>
-                                                    {isHeld ? 'Tilmeldt · ikke på Zwift' : 'Tilmeldt'}
-                                                    {!isHeld && categoryHint && (
+                                                    Tilmeldt
+                                                    {categoryHint && (
                                                         <span className="font-medium text-green-700/80 dark:text-green-400/80">
                                                             {' · '}{categoryHint}
                                                         </span>
