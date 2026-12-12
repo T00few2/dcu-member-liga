@@ -13,7 +13,12 @@ function NavLink(props: React.ComponentProps<typeof Link>) {
     return <Link prefetch={false} {...props} />;
 }
 
-export default function Navbar() {
+/**
+ * `belowNav` (rider notices) sticks to the top together with the bar. The mobile
+ * drawer and sign-in modal stay outside the sticky header, so its stacking
+ * context doesn't trap them under other fixed elements.
+ */
+export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
     const [showSignIn, setShowSignIn] = useState(false);
     const { user, logOut, loading, isRegistered, needsConsentUpdate, isImpersonating, toggleImpersonation, isAdmin } = useAuth();
     const { weightNeedsAction, dualRecordingFlagged, stickyWattsFlagged, ghostWattsFlagged, hasUnreadNews } = useNotifications();
@@ -69,7 +74,7 @@ export default function Navbar() {
 
     return (
         <>
-            {/* SiteShell makes the header (navbar + rider notices) sticky. */}
+            <div className="sticky top-0 z-40">
             <nav className="bg-primary text-white p-4 shadow-md">
                 <div className="container mx-auto flex justify-between items-center">
 
@@ -232,6 +237,8 @@ export default function Navbar() {
                     </div>
                 </div>
             </nav>
+            {belowNav}
+            </div>
 
             {/* Mobile Side Drawer */}
             <>
