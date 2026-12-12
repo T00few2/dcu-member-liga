@@ -6,6 +6,9 @@ import type { ProfileData } from '@/hooks/queries';
 
 vi.mock('@/lib/firebase', () => ({ app: {}, auth: {}, db: {}, storage: {} }));
 
+let pathname = '/';
+vi.mock('next/navigation', () => ({ usePathname: () => pathname }));
+
 const authUser = { uid: 'u1', getIdToken: async () => 'token' };
 vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: authUser }),
@@ -35,6 +38,7 @@ const base: ProfileData = { name: 'Rytter', zwiftId: '1' };
 describe('RiderNoticesBanner', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    pathname = '/';
     global.fetch = vi.fn(async () => new Response('{"ok":true}', { status: 200 })) as typeof fetch;
   });
 
@@ -75,5 +79,17 @@ describe('RiderNoticesBanner', () => {
       expect.stringContaining('/profile/notices/c1/dismiss'),
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it.each(['/live', '/live/race-1', '/live-race/overlay/profile'])('stays hidden on %s', async (path) => {
+    pathname = path;
+    profile = {
+      ...base,
+      raceRestriction: { active: true },
+      notices: [{ id: 'p1', title: 'Kontingent mangler', message: '', severity: 'warning', kind: 'permanent' }],
+    };
+    const { container } = renderBanner();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container).toBeEmptyDOMElement();
   });
 });
