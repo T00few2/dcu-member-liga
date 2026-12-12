@@ -10,16 +10,19 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services import race_signups as rs  # noqa: E402
-from tests.test_race_signups import (  # noqa: E402,F401
+from tests import test_race_signups as signup_tests  # noqa: E402
+from tests.test_race_signups import (  # noqa: E402
     THE_CLASSIC_RACE,
     FakeDB,
     FakeZwiftService,
     _future_date,
     _past_date,
     _user,
-    fake_db,
-    zwift,
 )
+
+# Reuse the signup test fixtures (assigned, not imported, so test args can share their names).
+fake_db = signup_tests.fake_db
+zwift = signup_tests.zwift
 
 RESTRICTED = {"raceRestriction": {"active": True, "reason": "Kontingent"}}
 
