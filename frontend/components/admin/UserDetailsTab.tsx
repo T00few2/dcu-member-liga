@@ -7,6 +7,7 @@ import { UserSearchRow } from './user-details/types';
 import UserProfile from './user-details/UserProfile';
 import UserCategoryHistory from './user-details/UserCategoryHistory';
 import UserVerificationHistory from './user-details/UserVerificationHistory';
+import UserNoticesAndRestriction from './user-details/UserNoticesAndRestriction';
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
@@ -134,6 +135,8 @@ export default function UserDetailsTab({ initialUserId, onUserSelect }: UserDeta
             {detail && !loadingDetail && (
                 <div className="space-y-5">
                     <UserProfile detail={detail} />
+
+                    <UserNoticesAndRestriction userId={detail.userId} zwiftId={detail.basic.zwiftId} />
 
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         <UserCategoryHistory ligaCategory={detail.ligaCategory} />

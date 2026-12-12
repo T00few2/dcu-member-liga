@@ -154,6 +154,7 @@ def get_users_overview():
                 'max30Rating': zr.get('max30Rating', ''),
                 'phenotype': zr.get('phenotype', ''),
                 'signedUpAt': signed_up_ms,
+                'restricted': (data.get('raceRestriction') or {}).get('active') is True,
             })
 
         users.sort(key=lambda u: (u.get('club') or '', u.get('name') or ''))

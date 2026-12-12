@@ -158,12 +158,15 @@ export default function RaceCard({
     const [signupState, setSignupState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
     const [signupMessage, setSignupMessage] = useState('');
     const [showUnsignupConfirm, setShowUnsignupConfirm] = useState(false);
-    const isSignedUp = persistedStatus === 'pending' || persistedStatus === 'registered';
+    // 'held': kept on the site while an admin restricts the rider; not on Zwift.
+    const isHeld = persistedStatus === 'held';
+    const isSignedUp = persistedStatus === 'pending' || persistedStatus === 'registered' || isHeld;
     const slotStart = slotStartMs(race, userCategory);
     const [canRecordHere, setCanRecordHere] = useState(false);
     useEffect(() => { setCanRecordHere(browserCanRecord()); }, []);
     const showDualRecorder = !isPublicVariant
         && isSignedUp
+        && !isHeld
         && profileQuery.data?.dualRecordingMethod === 'direct'
         && slotStart != null
         && recorderWindowOpen(slotStart)
@@ -349,7 +352,7 @@ export default function RaceCard({
             const data = await res.json();
             await queryClient.invalidateQueries({ queryKey: ['race-signups'] });
             if (res.ok) {
-                setSignupState(data.status === 'failed' ? 'error' : 'success');
+                setSignupState(data.status === 'failed' || data.status === 'held' ? 'error' : 'success');
                 setSignupMessage(data.message || 'Tilmeldt!');
             } else {
                 setSignupState('error');
@@ -579,8 +582,8 @@ export default function RaceCard({
                                             >
                                                 <CheckIcon size={18} />
                                                 <span>
-                                                    Tilmeldt
-                                                    {categoryHint && (
+                                                    {isHeld ? 'Tilmeldt · ikke på Zwift' : 'Tilmeldt'}
+                                                    {!isHeld && categoryHint && (
                                                         <span className="font-medium text-green-700/80 dark:text-green-400/80">
                                                             {' · '}{categoryHint}
                                                         </span>
@@ -597,7 +600,9 @@ export default function RaceCard({
                                             </button>
                                         </div>
                                         <p className="text-xs text-center text-muted-foreground">
-                                            {persistedStatus === 'pending' && !racePassHref
+                                            {isHeld
+                                                ? 'Din tilmelding er gemt, men du er ikke på Zwift-starten, så længe du er udelukket fra løb. Kontakt admin. '
+                                                : persistedStatus === 'pending' && !racePassHref
                                                 ? 'Du tilmeldes automatisk på Zwift når løbspas er klar. '
                                                 : persistedStatus === 'registered'
                                                 ? 'Du er tilmeldt på Zwift. '

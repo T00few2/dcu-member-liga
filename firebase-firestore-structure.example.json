@@ -355,6 +355,25 @@
       "updatedAt": "2026-02-04T10:27:57+00:00"
     }
   ],
+  "notices": [
+    {
+      "_id": "notice_example_001",
+      "title": "Nyt løb: Example Classic",
+      "message": "Tilmeldingen er åben.",
+      "severity": "info",
+      "kind": "closable",
+      "audience": "all",
+      "zwiftId": "",
+      "active": true,
+      "startsAt": null,
+      "endsAt": "2026-06-01T00:00:00+00:00",
+      "linkUrl": "/races",
+      "linkLabel": "Se løbet",
+      "createdAt": "2026-05-10T09:00:00+00:00",
+      "createdBy": "admin-uid-example",
+      "updatedAt": "2026-05-10T09:00:00+00:00"
+    }
+  ],
   "posts": [
     {
       "_id": "post_example_001",
@@ -648,6 +667,17 @@
       "emailVerifiedAt": "2026-03-14T10:08:00+00:00",
       "club": "Danish Zwift Racers",
       "welcomeSeen": true,
+      "raceRestriction": {
+        "active": false,
+        "reason": "Example note",
+        "setAt": "2026-05-01T12:00:00+00:00",
+        "setBy": "admin-uid-example",
+        "liftedAt": "2026-05-08T12:00:00+00:00",
+        "liftedBy": "admin-uid-example"
+      },
+      "dismissedNotices": {
+        "notice_example_001": "2026-05-11T18:00:00+00:00"
+      },
       "dualRecordingOptIn": false,
       "dualRecordingMethod": "strava",
       "drReportSeenAt": "2026-05-24T14:54:08+00:00",

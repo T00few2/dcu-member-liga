@@ -7,6 +7,7 @@ import ToastProvider from '@/components/ToastProvider';
 import InAppBrowserBanner from '@/components/InAppBrowserBanner';
 import MobileInstallBanner from '@/components/MobileInstallBanner';
 import NotificationPermissionBanner from '@/components/NotificationPermissionBanner';
+import RiderNoticesBanner from '@/components/RiderNoticesBanner';
 import WeightVerificationModal from '@/components/WeightVerificationModal';
 import AppBadgeSync from '@/components/AppBadgeSync';
 import DiscordButton from '@/components/DiscordButton';
@@ -28,6 +29,7 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
                         <AppBadgeSync />
                         <DiscordButton />
                         <Navbar />
+                        <RiderNoticesBanner />
                         <main className="min-h-screen">
                             {children}
                         </main>

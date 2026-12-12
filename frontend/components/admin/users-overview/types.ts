@@ -15,6 +15,8 @@ export interface UserRow {
     max30Rating: number | string;
     phenotype: string;
     signedUpAt: number | null;
+    /** Admin race restriction: signups held off Zwift. */
+    restricted?: boolean;
 }
 
 export type SortKey = keyof UserRow;

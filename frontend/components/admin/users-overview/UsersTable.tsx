@@ -122,7 +122,17 @@ export default function UsersTable({
                 />
               </td>
               <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{row.zwiftId}</td>
-              <td className="px-3 py-2 font-medium text-foreground whitespace-nowrap">{row.name}</td>
+              <td className="px-3 py-2 font-medium text-foreground whitespace-nowrap">
+                {row.name}
+                {row.restricted && (
+                  <span
+                    className="ml-2 inline-block text-[10px] font-semibold uppercase tracking-wide bg-red-100 text-red-800 rounded px-1.5 py-0.5"
+                    title="Race restriction: signups held off Zwift"
+                  >
+                    Restricted
+                  </span>
+                )}
+              </td>
               <td className="px-3 py-2 text-muted-foreground text-xs">{row.email}</td>
               <td className="px-3 py-2 whitespace-nowrap">{row.club}</td>
               <td className="px-3 py-2 text-muted-foreground">{row.trainer || '—'}</td>

@@ -1,0 +1,210 @@
+"""Race restriction: held signups stay on the site but off Zwift pens."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from services import race_signups as rs  # noqa: E402
+from tests.test_race_signups import (  # noqa: E402,F401
+    THE_CLASSIC_RACE,
+    FakeDB,
+    FakeZwiftService,
+    _future_date,
+    _past_date,
+    _user,
+    fake_db,
+    zwift,
+)
+
+RESTRICTED = {"raceRestriction": {"active": True, "reason": "Kontingent"}}
+
+
+def _registered(subgroup: str = "7158672") -> dict:
+    return {
+        "status": "registered",
+        "ligaCategory": "Gold",
+        "subgroupId": subgroup,
+        "zwiftUserId": "uuid-100001",
+        "eventId": "5593353",
+    }
+
+
+def test_restricted_signup_is_held_without_zwift(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()})
+
+    result = rs.signup_rider("r1", "100001", _user(**RESTRICTED))
+
+    assert result["status"] == "held"
+    zwift.batch_register_participants.assert_not_called()
+    stored = fake_db.signups["r1"]["100001"].to_dict()
+    assert stored["status"] == "held"
+    assert stored["heldFromStatus"] == "pending"
+    assert stored["zwiftUserId"] == "uuid-100001"
+
+
+def test_hold_unregisters_future_pens_and_leaves_started_races(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_race("pending", {"name": "Uden event", "date": _future_date(), "preRegisterAllowed": True})
+    fake_db.add_race("started", {**THE_CLASSIC_RACE, "name": "I gang", "date": _past_date()})
+    fake_db.add_signup("future", "100001", _registered())
+    fake_db.add_signup("pending", "100001", {"status": "pending", "zwiftUserId": "uuid-100001"})
+    fake_db.add_signup("started", "100001", _registered())
+
+    summary = rs.hold_rider_signups("100001")
+
+    assert sorted(h["raceId"] for h in summary["held"]) == ["future", "pending"]
+    assert summary["kept"][0]["raceId"] == "started"
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    future = fake_db.signups["future"]["100001"].to_dict()
+    assert future["status"] == "held"
+    assert future["heldFromStatus"] == "registered"
+    assert future["subgroupId"] == ""
+    assert fake_db.signups["pending"]["100001"].to_dict()["status"] == "held"
+    assert fake_db.signups["started"]["100001"].to_dict()["status"] == "registered"
+
+
+def test_hold_keeps_status_when_zwift_unregister_fails(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", _registered())
+    zwift.batch_unregister_participants.return_value = (502, {"message": "down"})
+
+    summary = rs.hold_rider_signups("100001")
+
+    assert summary["failed"][0]["reason"] == "down"
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "registered"
+    assert stored["lastError"] == "down"
+
+
+def test_release_puts_held_signups_back_on_zwift(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_race("started", {**THE_CLASSIC_RACE, "name": "I gang", "date": _past_date()})
+    fake_db.add_user("100001", _user(raceRestriction={"active": False}))
+    held = {"status": "held", "heldFromStatus": "registered", "zwiftUserId": "uuid-100001", "subgroupId": ""}
+    fake_db.add_signup("future", "100001", dict(held))
+    fake_db.add_signup("started", "100001", dict(held))
+
+    summary = rs.release_rider_signups("100001")
+
+    assert [r["raceId"] for r in summary["released"]] == ["future"]
+    assert summary["released"][0]["status"] == "registered"
+    assert summary["kept"][0]["raceId"] == "started"
+    zwift.batch_register_participants.assert_called_once()
+    assert zwift.batch_register_participants.call_args.kwargs["public_ids"] == ["uuid-100001"]
+    assert fake_db.signups["future"]["100001"].to_dict()["status"] == "registered"
+    assert fake_db.signups["started"]["100001"].to_dict()["status"] == "held"
+
+
+def test_release_without_event_leaves_signup_pending(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("later", {"name": "Senere", "date": _future_date(), "preRegisterAllowed": True})
+    fake_db.add_signup("later", "100001", {"status": "held", "zwiftUserId": "uuid-100001"})
+
+    summary = rs.release_rider_signups("100001")
+
+    assert summary["released"] == [{"raceId": "later", "raceName": "Senere", "status": "pending"}]
+    zwift.batch_register_participants.assert_not_called()
+
+
+def test_sync_skips_held_and_holds_restricted_riders(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()})
+    fake_db.add_user("1", _user(zwiftId="1", zwiftUserId="uuid-1"))
+    fake_db.add_user("2", _user(zwiftId="2", zwiftUserId="uuid-2", **RESTRICTED))
+    fake_db.add_signup("r1", "1", {"status": "held", "zwiftUserId": "uuid-1"})
+    fake_db.add_signup("r1", "2", {"status": "pending", "zwiftUserId": "uuid-2"})
+
+    summary = rs.sync_race_signups("r1", include_reroutes=True)
+
+    assert summary["skipped"] == 2
+    zwift.batch_register_participants.assert_not_called()
+    assert fake_db.signups["r1"]["1"].to_dict()["status"] == "held"
+    assert fake_db.signups["r1"]["2"].to_dict()["status"] == "held"
+
+
+def test_unsignup_held_deletes_without_zwift(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("r1", {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()})
+    fake_db.add_signup("r1", "100001", {"status": "held", "zwiftUserId": "uuid-100001"})
+
+    rs.unsignup_rider("r1", "100001", _user(**RESTRICTED))
+
+    assert not fake_db.signups["r1"]["100001"].exists
+    zwift.batch_unregister_participants.assert_not_called()
+
+
+def test_held_signups_are_hidden_from_lists_and_counts(fake_db: FakeDB) -> None:
+    fake_db.add_race("r1", {"name": "Race", "date": _future_date()})
+    fake_db.add_signup("r1", "1", {"status": "registered"})
+    fake_db.add_signup("r1", "2", {"status": "held"})
+
+    assert [s["zwiftId"] for s in rs.list_race_signups("r1")] == ["1"]
+    assert rs.count_signups_by_race() == {"r1": 1}
+
+
+@pytest.mark.parametrize("data,expected", [
+    ({}, False),
+    ({"raceRestriction": {"active": False}}, False),
+    ({"raceRestriction": {"active": "yes"}}, False),
+    (RESTRICTED, True),
+])
+def test_is_race_restricted(data: dict, expected: bool) -> None:
+    assert rs.is_race_restricted(data) is expected
+
+
+def test_restriction_route_sets_flag_before_holding(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flask import Flask
+
+    from routes import admin_notices
+    from tests.test_race_signups import FakeDB as SignupDB
+
+    db = SignupDB()
+    db.add_user("100001", _user())
+    monkeypatch.setattr(admin_notices, "db", db)
+    monkeypatch.setattr(admin_notices, "require_admin", lambda _r: {"uid": "admin1", "admin": True})
+    seen: list[bool] = []
+
+    def fake_hold(zwift_id):
+        seen.append(db.user_docs["100001"].to_dict()["raceRestriction"]["active"])
+        return {"held": [{"raceId": "r1"}], "failed": [], "kept": []}
+
+    monkeypatch.setattr(admin_notices, "hold_rider_signups", fake_hold)
+    monkeypatch.setattr(admin_notices, "release_rider_signups", lambda zid: {"released": [], "failed": [], "kept": []})
+
+    app = Flask(__name__)
+    body = {"active": True, "reason": "Kontingent 2027"}
+    with app.test_request_context("/admin/users/100001/race-restriction", method="POST", json=body):
+        response, status = admin_notices.admin_set_race_restriction("100001")
+
+    assert status == 200
+    assert seen == [True]
+    payload = response.get_json()
+    assert payload["restriction"]["active"] is True
+    assert payload["restriction"]["reason"] == "Kontingent 2027"
+    assert payload["restriction"]["setBy"] == "admin1"
+
+    with app.test_request_context("/admin/users/100001/race-restriction", method="POST", json={"active": False}):
+        response, status = admin_notices.admin_set_race_restriction("100001")
+    assert status == 200
+    stored = db.user_docs["100001"].to_dict()["raceRestriction"]
+    assert stored["active"] is False
+    assert stored["liftedBy"] == "admin1"
+    assert stored["reason"] == "Kontingent 2027"
+
+
+def test_restriction_route_requires_boolean_active(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flask import Flask
+
+    from routes import admin_notices
+
+    monkeypatch.setattr(admin_notices, "require_admin", lambda _r: {"uid": "admin1", "admin": True})
+    app = Flask(__name__)
+    with app.test_request_context("/admin/users/1/race-restriction", method="POST", json={"active": "yes"}):
+        _response, status = admin_notices.admin_set_race_restriction("1")
+    assert status == 400

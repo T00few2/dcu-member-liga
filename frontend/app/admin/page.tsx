@@ -15,6 +15,7 @@ import DivisionAgent from '@/components/admin/DivisionAgent';
 import StatsDashboard from '@/components/admin/StatsDashboard';
 import UsersOverview from '@/components/admin/UsersOverview';
 import UserDetailsTab from '@/components/admin/UserDetailsTab';
+import NoticesManager from '@/components/admin/NoticesManager';
 import PostsManager from '@/components/admin/PostsManager';
 import SpecialsManager from '@/components/admin/SpecialsManager';
 
@@ -27,8 +28,8 @@ function normalizeLeagueTab(value: string | null): string | null {
   if (value === 'events') return 'season';
   return value;
 }
-type UsersTab = 'overview' | 'details';
-const USERS_TABS: UsersTab[] = ['overview', 'details'];
+type UsersTab = 'overview' | 'details' | 'notices';
+const USERS_TABS: UsersTab[] = ['overview', 'details', 'notices'];
 
 function parseSection(value: string | null): AdminSection {
   return ADMIN_SECTIONS.includes(value as AdminSection) ? (value as AdminSection) : 'league';
@@ -240,9 +241,17 @@ function AdminPageContent() {
                 >
                   User Details
                 </button>
+                <button
+                  onClick={() => handleUsersTabChange('notices')}
+                  className={`pb-3 px-5 text-sm font-medium transition whitespace-nowrap ${usersTabFromUrl === 'notices' ? 'text-primary border-b-2 border-primary' : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                  Notices
+                </button>
               </div>
               {usersTabFromUrl === 'overview' ? (
                 <UsersOverview onUserSelect={handleUserSelect} />
+              ) : usersTabFromUrl === 'notices' ? (
+                <NoticesManager />
               ) : (
                 <UserDetailsTab
                   initialUserId={selectedUserIdFromUrl}
