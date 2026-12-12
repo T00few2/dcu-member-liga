@@ -18,6 +18,69 @@ from routes.users import users_bp
 logger = logging.getLogger(__name__)
 
 
+# Only the top-level user fields build_participant_row reads. Skipping the rest
+# (verification history, connections, equipment, ...) keeps the 2000-doc read small.
+PARTICIPANT_FIELDS = [
+    "name",
+    "zwiftId",
+    "club",
+    "zwiftProfile",
+    # The power curve is most of a user doc; read only the parts the row uses
+    # (not cpBestEfforts.pointsWattsPerKg, which is as large as pointsWatts).
+    "zwiftPowerCurve.relevantCpEfforts",
+    "zwiftPowerCurve.activityCountInRange",
+    "zwiftPowerCurve.cpBestEfforts.pointsWatts",
+    "zwiftPowerCurve.cpBestEfforts.activityCountInRange",
+    "zwiftRacing",
+    "ligaCategory",
+]
+
+# Built rows per fetch limit, per instance. Rows change only when a sync or an
+# admin edits a rider, so a short TTL is invisible to users but saves the full
+# read on every page view.
+PARTICIPANTS_CACHE_TTL_SECONDS = 60
+_participants_cache: dict[int, tuple[float, list[dict]]] = {}
+
+
+def _parse_limit(raw_limit: str | None) -> int:
+    try:
+        return max(1, min(int(raw_limit or 1000), 2000))
+    except (ValueError, TypeError):
+        return 1000
+
+
+def _participant_rows(fetch_limit: int) -> list[dict]:
+    """Participant rows for up to `fetch_limit` registered riders, cached briefly."""
+    now = time.monotonic()
+    cached = _participants_cache.get(fetch_limit)
+    if cached and now - cached[0] < PARTICIPANTS_CACHE_TTL_SECONDS:
+        return cached[1]
+
+    participants = []
+    malformed = 0
+    padded_sprints = 0
+    user_objects = UserService.get_all_participants(limit=fetch_limit, fields=PARTICIPANT_FIELDS)
+    rank_cats = _resolve_categories(_load_liga_settings(db)) if db else None
+
+    for user in user_objects:
+        try:
+            row, cp5s_estimated = build_participant_row(user, serialize_liga_category, rank_cats)
+            participants.append(row)
+            if cp5s_estimated:
+                padded_sprints += 1
+        except Exception as rider_error:
+            malformed += 1
+            logger.warning("Skipping malformed participant user_id=%s: %s", user.id, rider_error)
+
+    if malformed:
+        logger.warning("Participants endpoint skipped malformed users: %s", malformed)
+    if padded_sprints:
+        logger.info("Participants endpoint repaired padded 5s efforts: %s", padded_sprints)
+
+    _participants_cache[fetch_limit] = (now, participants)
+    return participants
+
+
 @users_bp.route("/participants", methods=["GET"])
 def get_participants():
     try:
@@ -29,35 +92,38 @@ def get_participants():
         return jsonify({"error": "DB not available"}), 500
 
     try:
-        participants = []
-        malformed = 0
-        padded_sprints = 0
-        raw_limit = request.args.get("limit", "1000")
-        try:
-            fetch_limit = min(int(raw_limit), 2000)
-        except (ValueError, TypeError):
-            fetch_limit = 1000
-        user_objects = UserService.get_all_participants(limit=fetch_limit)
-        rank_cats = _resolve_categories(_load_liga_settings(db)) if db else None
-
-        for user in user_objects:
-            try:
-                row, cp5s_estimated = build_participant_row(user, serialize_liga_category, rank_cats)
-                participants.append(row)
-                if cp5s_estimated:
-                    padded_sprints += 1
-            except Exception as rider_error:
-                malformed += 1
-                logger.warning("Skipping malformed participant user_id=%s: %s", user.id, rider_error)
-
-        if malformed:
-            logger.warning("Participants endpoint skipped malformed users: %s", malformed)
-        if padded_sprints:
-            logger.info("Participants endpoint repaired padded 5s efforts: %s", padded_sprints)
-
-        return jsonify({"participants": participants}), 200
+        rows = _participant_rows(_parse_limit(request.args.get("limit")))
+        return jsonify({"participants": rows}), 200
     except Exception as e:
         logger.error("Participants List Error: %s", e)
+        return jsonify({"message": str(e)}), 500
+
+
+@users_bp.route("/participants/lookup", methods=["GET"])
+def get_participant_lookup():
+    """Small per-rider map (club, category, weight) for pages that only label riders."""
+    try:
+        verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({"message": e.message}), e.status_code
+
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+
+    try:
+        lookup: dict[str, dict] = {}
+        for row in _participant_rows(2000):
+            zwift_id = str(row.get("zwiftId") or "").strip()
+            if not zwift_id:
+                continue
+            lookup[zwift_id] = {
+                "club": row.get("club") or None,
+                "category": row.get("category"),
+                "weightInGrams": row.get("weightInGrams"),
+            }
+        return jsonify({"riders": lookup}), 200
+    except Exception as e:
+        logger.error("Participant lookup error: %s", e)
         return jsonify({"message": str(e)}), 500
 
 

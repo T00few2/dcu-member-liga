@@ -40,9 +40,10 @@ vi.mock('@/hooks/queries', () => ({
       },
     ],
     isLoading: false,
+    isPending: false,
     isError: false,
   }),
-  useRacesQuery: () => ({ data: [], isLoading: false }),
+  useRaceSummariesQuery: () => ({ data: [], isLoading: false }),
   useLeagueSettingsQuery: () => ({
     data: {
       ligaCategories: [

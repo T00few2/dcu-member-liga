@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRegistration } from '@/hooks/useRegistration';
-import { useLeagueSettingsQuery, useLeagueStandingsQuery, useRacesQuery, useStageRacesQuery } from '@/hooks/queries';
+import { useLeagueSettingsQuery, useLeagueStandingsQuery, useRaceSummariesQuery, useStageRacesQuery } from '@/hooks/queries';
 import RiderInfoForm from '@/components/register/RiderInfoForm';
 import ConnectionsForm from '@/components/register/ConnectionsForm';
 import AgreementsForm from '@/components/register/AgreementsForm';
@@ -56,7 +56,7 @@ function RegisterContent() {
 
     const { data: leagueSettings } = useLeagueSettingsQuery();
     const standingsQuery = useLeagueStandingsQuery();
-    const racesQuery = useRacesQuery();
+    const racesQuery = useRaceSummariesQuery();
     const stageRacesQuery = useStageRacesQuery();
     const seasonJersey = useMemo(() => {
         if (!zwiftId || !standingsQuery.data || racesQuery.isLoading || stageRacesQuery.isLoading) {

@@ -1,8 +1,10 @@
+import copy
 import requests
 import time
 import os
 import json
 from collections import defaultdict
+from functools import lru_cache
 
 from services.pen_exit_routing import synthesize_leadin_entries
 from services.results.leadin_segments import finishes_on_leadin
@@ -15,6 +17,29 @@ _JERSEY_CDN_TEMPLATES = (
     "https://cdn-l-static.zwift.com/images/clothing/Jerseys/{name}.png",
 )
 _JERSEY_IMAGE_TEMPLATE: str | None | bool = False
+
+
+@lru_cache(maxsize=32)
+def _load_data_json(path: str):
+    """Parse a static file under backend/data once per process (they change only on deploy)."""
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@lru_cache(maxsize=4)
+def _route_by_id(base_dir: str) -> dict[str, dict]:
+    """Route records by id. Raises when routes.json is unreadable, so a failure is not cached."""
+    routes = _load_data_json(os.path.join(base_dir, "data/routes.json"))
+    return {str(r.get("id")): r for r in routes}
+
+
+@lru_cache(maxsize=4)
+def _strict_start_end_ids(base_dir: str) -> frozenset[str]:
+    try:
+        return frozenset(str(v) for v in _load_data_json(os.path.join(base_dir, "data/segRequireStartEnd.json")) or [])
+    except Exception:
+        # Optional file: keep behavior if the list is missing/unreadable.
+        return frozenset()
 
 
 def on_route_ids(raw) -> set[str]:
@@ -306,20 +331,16 @@ class ZwiftGameService:
         # different working directories.
         base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         
-        # Load routes
-        routes_file = os.path.join(base_dir, "data/routes.json")
         try:
-            with open(routes_file, "r", encoding="utf-8") as f:
-                routes = json.load(f)
+            route = _route_by_id(base_dir).get(str(route_id))
         except Exception as e:
-            print(f"Error loading routes file from {routes_file}: {e}")
+            print(f"Error loading routes file under {base_dir}: {e}")
             return []
-
-        # Find the route with the matching route_id.
-        route = next((r for r in routes if str(r.get("id")) == str(route_id)), None)
         if route is None:
             print(f"Route with id {route_id} not found.")
             return []
+        # The parsed files are cached per process; copy what this call may touch.
+        route = copy.deepcopy(route)
 
         # Prefer worldId for filesystem paths (Sauce courseId differs, e.g. Watopia 1 vs 6).
         world_id = route.get("worldId") or route.get("courseId")
@@ -327,25 +348,16 @@ class ZwiftGameService:
             print("Unable to determine worldId from route data.")
             return []
 
-        # Load the segments file for this world
         segments_file = os.path.join(base_dir, f"data/worlds/{world_id}/segments.json")
         try:
-            with open(segments_file, "r", encoding="utf-8") as f:
-                segments_data = json.load(f)
+            segments_data = copy.deepcopy(_load_data_json(segments_file))
         except Exception as e:
             print(f"Error loading segments file for world {world_id}: {e}")
             return []
 
         # Mirror Sauce behavior: a small set of segment IDs should only be matched
         # when both start and finish are inside the current road section.
-        strict_ids_file = os.path.join(base_dir, "data/segRequireStartEnd.json")
-        strict_start_end_ids = set()
-        try:
-            with open(strict_ids_file, "r", encoding="utf-8") as f:
-                strict_start_end_ids = {str(v) for v in json.load(f) or []}
-        except Exception:
-            # Optional file: keep behavior if the list is missing/unreadable.
-            strict_start_end_ids = set()
+        strict_start_end_ids = _strict_start_end_ids(base_dir)
 
         # Partition the manifest into lead‑in and main entries.
         manifest = list(route.get("manifest", []))

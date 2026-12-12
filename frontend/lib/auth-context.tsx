@@ -39,6 +39,8 @@ interface AuthContextType {
   /** Per open vELO2 special event (by event id): the rider's division and choices. */
   specialDivisions: Record<string, SpecialDivisionInfo>;
   loading: boolean;
+  /** True once Firebase has said whether someone is signed in (before profile/claims load). */
+  authReady: boolean;
   isRegistered: boolean;
   isAdmin: boolean;
   needsConsentUpdate: boolean;
@@ -68,6 +70,7 @@ const AuthContext = createContext<AuthContextType>({
   userVelo2Category: null,
   specialDivisions: {},
   loading: true,
+  authReady: false,
   isRegistered: false,
   isAdmin: false,
   needsConsentUpdate: false,
@@ -96,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [userVelo2Category, setUserVelo2Category] = useState<string | null>(null);
   const [specialDivisions, setSpecialDivisions] = useState<Record<string, SpecialDivisionInfo>>({});
   const [loading, setLoading] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
   const [isRegistered, setIsRegistered] = useState(false);
   const [realIsAdmin, setRealIsAdmin] = useState(false);
   const [isImpersonating, setIsImpersonating] = useState(false);
@@ -122,6 +126,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (res.ok) {
         const data = await res.json();
+        // Same payload as useProfileQuery (['profile']): seed it so pages skip a second /profile call.
+        queryClient.setQueryData(['profile'], data);
         setIsRegistered(!!data.registered);
         setHasSeenWelcomeModal(!!data.welcomeSeen);
         setWeightVerificationStatus(data.weightVerificationStatus || 'none');
@@ -159,7 +165,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSpecialDivisions({});
       setProfileLoaded(true);
     }
-  }, []);
+  }, [queryClient]);
 
   const fetchClaims = useCallback(async (currentUser: User) => {
     try {
@@ -173,12 +179,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setAuthReady(true);
       if (user) {
         setLoading(true);
         setProfileLoaded(false);
         setUser(user);
-        await fetchProfile(user);
-        await fetchClaims(user);
+        // Independent: run together so pages leave their spinners one round trip sooner.
+        await Promise.all([fetchProfile(user), fetchClaims(user)]);
       } else {
         setUser(null);
         setIsRegistered(false);
@@ -349,7 +356,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, userCategory, userVelo2Category, specialDivisions, loading, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
+      user, userCategory, userVelo2Category, specialDivisions, loading, authReady, isRegistered, profileLoaded, isAdmin, needsConsentUpdate, hasSeenWelcomeModal,
       requiredDataPolicyVersion, requiredPublicResultsConsentVersion,
       authIntent, clearAuthIntent, signInWithGoogle, signInWithZwift, completeZwiftSignIn, isZwiftOnlyLogin, logOut, refreshProfile, refreshClaims,
       isImpersonating, toggleImpersonation, weightVerificationStatus,

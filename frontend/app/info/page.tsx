@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import CodeOfConductModal from '@/components/CodeOfConductModal';
 import { API_URL, getZwiftInsiderUrl } from '@/lib/api';
-import { useLeagueSettingsQuery, useRacesQuery, useStageRacesQuery } from '@/hooks/queries';
+import { useLeagueSettingsQuery, useRaceSummariesQuery, useStageRacesQuery } from '@/hooks/queries';
 import HeroBackgroundVideo from '@/components/home/HeroBackgroundVideo';
 import { formatDateShort, fromTimestamp } from '@/lib/formatDate';
 import {
@@ -419,7 +419,7 @@ function SaesonformatSection() {
 }
 
 function RuterSection() {
-    const racesQuery = useRacesQuery();
+    const racesQuery = useRaceSummariesQuery();
     const stageRacesQuery = useStageRacesQuery();
     const races = racesQuery.data ?? [];
     const stageRaces = stageRacesQuery.data ?? [];

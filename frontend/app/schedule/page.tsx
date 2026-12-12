@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/lib/auth-context';
-import { useRacesQuery, useLeagueSettingsQuery, useStageRacesQuery } from '@/hooks/queries';
+import { useRaceSummariesQuery, useLeagueSettingsQuery, useStageRacesQuery } from '@/hooks/queries';
 import type { Race } from '@/types/live';
 import type { LeagueSettings } from '@/types/admin';
 import { fromTimestamp } from '@/lib/formatDate';
@@ -162,7 +162,7 @@ function ScheduleBlocks({
 
 export default function SchedulePage() {
     const { userCategory, isRegistered } = useAuth();
-    const racesQuery = useRacesQuery();
+    const racesQuery = useRaceSummariesQuery();
     const settingsQuery = useLeagueSettingsQuery();
     const stageRacesQuery = useStageRacesQuery();
     const [debugMode, setDebugMode] = useState(false);

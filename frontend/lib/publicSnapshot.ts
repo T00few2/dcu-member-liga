@@ -17,20 +17,31 @@ async function loadJson<T>(path: string): Promise<T | null> {
     }
 }
 
+// The layouts that use the snapshot are force-dynamic, which forces every fetch to
+// no-store, so Next's fetch cache can't help. A short per-server-instance cache
+// keeps those pages from waiting on two backend calls on every request.
+const SNAPSHOT_TTL_MS = 60_000;
+let snapshotCache: { at: number; value: PublicSnapshot } | null = null;
+
 /**
  * The public league, loaded on the server for /llms.txt and the pages crawlers read.
  * One function so those surfaces cannot drift apart. null means that part could not be loaded.
  */
 export const loadPublicSnapshot = cache(async (): Promise<PublicSnapshot> => {
+    const now = Date.now();
+    if (snapshotCache && now - snapshotCache.at < SNAPSHOT_TTL_MS) return snapshotCache.value;
     const [settingsBody, stageBody] = await Promise.all([
         loadJson<{ settings?: LeagueSettings }>('/league/settings'),
         loadJson<{ stageRaces?: StageRace[] }>('/stage-races'),
     ]);
     const settings = settingsBody?.settings;
-    return {
+    const value: PublicSnapshot = {
         settings: settings && typeof settings === 'object' ? settings : null,
         stageRaces: stageBody ? (stageBody.stageRaces ?? []) : null,
     };
+    // Keep only complete snapshots, so a backend hiccup is retried on the next request.
+    if (value.settings && value.stageRaces) snapshotCache = { at: now, value };
+    return value;
 });
 
 export type PublicPolicy = {

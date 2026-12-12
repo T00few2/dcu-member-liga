@@ -10,7 +10,7 @@ import {
     useRaceDrVerificationsQuery,
     useRaceWeightVerificationsQuery,
     useRideStatsQuery,
-    useParticipantsQuery,
+    useParticipantLookupQuery,
     useWomenResultsQuery,
 } from '@/hooks/queries';
 import { useFirestoreDoc } from '@/hooks/useFirestoreDoc';
@@ -141,7 +141,7 @@ export default function ResultsPage() {
     const racesQuery = useRacesQuery();
     const settingsQuery = useLeagueSettingsQuery();
     const stageRacesQuery = useStageRacesQuery();
-    const participantsQuery = useParticipantsQuery();
+    const participantsQuery = useParticipantLookupQuery();
     const womenQuery = useWomenResultsQuery(womenOnly);
 
     const womenRaceResults = useMemo(() => {

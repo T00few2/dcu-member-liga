@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 
-import { useAuth } from '@/lib/auth-context';
-import { useParticipantsQuery, useProfileQuery, useRacesQuery } from '@/hooks/queries';
+import { useParticipantLookupQuery, useProfileQuery, useRacesQuery } from '@/hooks/queries';
 import type { Race } from '@/types/live';
 import { parseWeightKg } from './stats-helpers';
 
@@ -16,10 +15,9 @@ export function useStatsPageData({
     selectedRaceId,
     setSelectedRaceId,
 }: UseStatsPageDataArgs) {
-    const { loading: authLoading } = useAuth();
     const racesQuery = useRacesQuery();
     const profileQuery = useProfileQuery();
-    const participantsQuery = useParticipantsQuery();
+    const participantsQuery = useParticipantLookupQuery();
 
     const races = useMemo<Race[]>(() => {
         const list = Array.isArray(racesQuery.data) ? racesQuery.data : [];
@@ -30,23 +28,18 @@ export function useStatsPageData({
     }, [racesQuery.data]);
 
     const profileData = (profileQuery.data ?? null) as
-        | { zwiftId?: string | number; club?: string | null }
+        | { zwiftId?: string | number; club?: string | null; ligaCategory?: { category?: string | null } | null }
         | null;
 
     const currentUserZwiftId = profileData?.zwiftId
         ? String(profileData.zwiftId)
         : null;
 
+    // From /profile (already loaded app-wide), so the page needn't wait for the rider list.
     const currentUserCategory = useMemo(() => {
-        if (!currentUserZwiftId) return null;
-        const participants = Array.isArray(participantsQuery.data) ? participantsQuery.data : [];
-        const me = participants.find((participant: unknown) => {
-            const value = participant as { zwiftId?: string | number };
-            return String(value?.zwiftId ?? '') === currentUserZwiftId;
-        }) as { category?: string } | undefined;
-        const category = String(me?.category ?? '').trim();
+        const category = String(profileData?.ligaCategory?.category ?? '').trim();
         return category && category !== 'N/A' ? category : null;
-    }, [participantsQuery.data, currentUserZwiftId]);
+    }, [profileData]);
 
     const currentUserClub = profileData?.club
         ? String(profileData.club)
@@ -84,7 +77,9 @@ export function useStatsPageData({
         setSelectedRaceId(raceExistsInList ? cleanedRaceFromUrl : races[0].id);
     }, [races, selectedRaceId, setSelectedRaceId]);
 
-    const isLoading = authLoading || racesQuery.isLoading || profileQuery.isLoading || participantsQuery.isLoading;
+    // Only the race list gates the page. Profile and the rider lookup only add
+    // highlights and labels, which fill in as they arrive.
+    const isLoading = racesQuery.isLoading;
 
     return {
         races,

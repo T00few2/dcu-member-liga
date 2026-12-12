@@ -3,7 +3,7 @@
 import { useAuth } from "@/lib/auth-context";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useRacesQuery, useLeagueSettingsQuery } from '@/hooks/queries';
+import { useRaceSummariesQuery, useLeagueSettingsQuery } from '@/hooks/queries';
 import type { Race } from '@/types/live';
 import LandingPage from '@/components/home/LandingPage';
 import Dashboard from '@/components/home/Dashboard';
@@ -15,7 +15,7 @@ export default function Home() {
     const router = useRouter();
     const [showUnregisteredModal, setShowUnregisteredModal] = useState(false);
 
-    const racesQuery = useRacesQuery();
+    const racesQuery = useRaceSummariesQuery();
     const settingsQuery = useLeagueSettingsQuery();
 
     useEffect(() => {

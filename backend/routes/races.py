@@ -43,6 +43,11 @@ _DATETIME_LOCAL_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$')
 
 races_bp = Blueprint('races', __name__)
 
+# Result data embedded in race docs. `GET /races?summary=1` leaves these out for
+# pages that list races (home, schedule, register) and never read results; they
+# are most of the payload once a season has results.
+RACE_RESULT_FIELDS = ('results', 'finishAudit', 'veloChanges')
+
 
 def _strip_event_secrets(value: Any) -> Any:
     """Remove Zwift eventSecret fields recursively from a race payload."""
@@ -486,12 +491,16 @@ def get_races():
         return jsonify({'error': 'DB not available'}), 500
     try:
         races_ref = db.collection('races').order_by('date')
+        summary = request.args.get('summary') in ('1', 'true')
         docs = races_ref.stream()
         include_secrets = _request_has_user_token()
         races = []
         for doc in docs:
             r = doc.to_dict() or {}
             r['id'] = doc.id
+            if summary:
+                for field in RACE_RESULT_FIELDS:
+                    r.pop(field, None)
             if not include_secrets:
                 r = _strip_event_secrets(r)
             races.append(r)
