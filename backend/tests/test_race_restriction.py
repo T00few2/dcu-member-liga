@@ -509,3 +509,39 @@ def test_category_transfer_leaves_a_held_signup_untouched(
     assert stored["status"] == "held"
     assert stored["ligaCategory"] == "Diamond"
     assert stored["subgroupId"] == ""
+
+
+@pytest.mark.parametrize("restricted", [True, False])
+def test_unsignup_leaves_the_pen_of_a_failed_signup_first(
+    fake_db: FakeDB, zwift: FakeZwiftService, restricted: bool,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", _failed_on_pen())
+    user = _user(**RESTRICTED) if restricted else _user()
+
+    result = rs.unsignup_rider("future", "100001", user)
+
+    assert result["status"] == "removed"
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    assert not fake_db.signups["future"]["100001"].exists
+
+
+@pytest.mark.parametrize("restricted", [True, False])
+def test_unsignup_keeps_a_failed_signup_when_zwift_refuses(
+    fake_db: FakeDB, zwift: FakeZwiftService, restricted: bool,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", _failed_on_pen())
+    zwift.batch_unregister_participants.return_value = (502, {"message": "still down"})
+    user = _user(**RESTRICTED) if restricted else _user()
+
+    with pytest.raises(rs.SignupError):
+        rs.unsignup_rider("future", "100001", user)
+
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert fake_db.signups["future"]["100001"].exists
+    assert stored["status"] == "failed"
+    assert stored["subgroupId"] == "7158672"
+    assert stored["lastError"] == "still down"

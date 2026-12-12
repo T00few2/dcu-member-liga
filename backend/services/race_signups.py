@@ -733,11 +733,15 @@ def unsignup_rider(race_id: str, user_doc_id: str, user_data: dict[str, Any]) ->
         return {"message": "Not signed up", "status": "absent"}
 
     data = signup_doc.to_dict() or {}
-    status = str(data.get("status") or "")
     subgroup_id = str(data.get("subgroupId") or "").strip()
     zwift_user_id = str(data.get("zwiftUserId") or _zwift_user_id(user_data) or "").strip()
 
-    if status == SIGNUP_REGISTERED and subgroup_id and zwift_user_id:
+    # Any signup with a stored pen may still be on Zwift (e.g. "failed" after an
+    # earlier refused unsignup). Leave it first; never drop the roster row while on a pen.
+    if subgroup_id:
+        if not zwift_user_id:
+            signup_ref.set({"lastError": NO_PEN_TO_LEAVE_ERROR}, merge=True)
+            raise SignupError(NO_PEN_TO_LEAVE_ERROR, 409)
         zwift_service = get_zwift_service()
         status_code, payload = _batch_unregister(zwift_service, subgroup_id, [zwift_user_id])
         if status_code != 200:

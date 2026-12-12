@@ -109,7 +109,8 @@ def serialize_notice(doc_id: str, data: dict[str, Any]) -> dict[str, Any]:
         "title": str(data.get("title") or ""),
         "message": str(data.get("message") or ""),
         "severity": data.get("severity") if data.get("severity") in SEVERITIES else "info",
-        "kind": data.get("kind") if data.get("kind") in KINDS else "closable",
+        # Fail closed: a missing or unknown kind must not become closable.
+        "kind": data.get("kind") if data.get("kind") in KINDS else "permanent",
         "audience": data.get("audience") if data.get("audience") in AUDIENCES else "all",
         "zwiftId": str(data.get("zwiftId") or ""),
         "active": bool(data.get("active", True)),

@@ -224,3 +224,15 @@ def test_second_dismissal_keeps_the_first(db: FakeDB) -> None:
 
     assert set(db.stores["users"]["1"]["dismissedNotices"]) == {first["id"], second["id"]}
     assert ns.active_notices_for(db, "1", db.stores["users"]["1"]) == []
+
+
+def test_missing_or_unknown_kind_is_treated_as_permanent(db: FakeDB) -> None:
+    db.stores["notices"]["broken"] = {"title": "Uden type", "audience": "all", "active": True}
+    db.stores["notices"]["odd"] = {"title": "Ukendt", "audience": "all", "active": True, "kind": "sometimes"}
+    db.stores["users"]["1"] = {"zwiftId": "1"}
+
+    kinds = {n["id"]: n["kind"] for n in ns.active_notices_for(db, "1", {})}
+    assert kinds == {"broken": "permanent", "odd": "permanent"}
+    with pytest.raises(ns.NoticeError) as exc:
+        ns.dismiss_notice(db, "1", "1", "broken")
+    assert exc.value.status_code == 400
