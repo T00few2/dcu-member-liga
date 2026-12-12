@@ -28,8 +28,9 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
                         <WeightVerificationModal />
                         <AppBadgeSync />
                         <DiscordButton />
-                        <Navbar />
-                        <RiderNoticesBanner />
+                        {/* Notices stick with the navbar, so they stay visible while scrolling
+                            and pages that tuck up under the navbar (-mt-*) don't cover them. */}
+                        <Navbar belowNav={<RiderNoticesBanner />} />
                         <main className="min-h-screen">
                             {children}
                         </main>

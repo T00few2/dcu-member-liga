@@ -7,12 +7,18 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import SignInModal from "@/components/SignInModal";
+import { shouldHideSiteChrome } from "@/components/layout/siteChrome";
 
 function NavLink(props: React.ComponentProps<typeof Link>) {
     return <Link prefetch={false} {...props} />;
 }
 
-export default function Navbar() {
+/**
+ * `belowNav` (rider notices) sticks to the top together with the bar. The mobile
+ * drawer and sign-in modal stay outside the sticky header, so its stacking
+ * context doesn't trap them under other fixed elements.
+ */
+export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
     const [showSignIn, setShowSignIn] = useState(false);
     const { user, logOut, loading, isRegistered, needsConsentUpdate, isImpersonating, toggleImpersonation, isAdmin } = useAuth();
     const { weightNeedsAction, dualRecordingFlagged, stickyWattsFlagged, ghostWattsFlagged, hasUnreadNews } = useNotifications();
@@ -21,7 +27,7 @@ export default function Navbar() {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const pathname = usePathname();
-    const hideNavbar = pathname === '/live' || pathname?.startsWith('/live/') || pathname?.startsWith('/live-race/overlay');
+    const hideNavbar = shouldHideSiteChrome(pathname);
 
     // Close drawer when route changes
     useEffect(() => {
@@ -68,7 +74,8 @@ export default function Navbar() {
 
     return (
         <>
-            <nav className="bg-primary text-white p-4 sticky top-0 z-40 shadow-md">
+            <div className="sticky top-0 z-40">
+            <nav className="bg-primary text-white p-4 shadow-md">
                 <div className="container mx-auto flex justify-between items-center">
 
                     <div className="flex items-center gap-4">
@@ -230,6 +237,8 @@ export default function Navbar() {
                     </div>
                 </div>
             </nav>
+            {belowNav}
+            </div>
 
             {/* Mobile Side Drawer */}
             <>

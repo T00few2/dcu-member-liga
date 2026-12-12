@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { shouldHideSiteChrome } from '@/components/layout/siteChrome';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
@@ -87,8 +89,10 @@ export default function RiderNoticesBanner() {
     const queryClient = useQueryClient();
     const profileQuery = useProfileQuery();
     const profile = profileQuery.data;
+    const pathname = usePathname();
+    const hidden = shouldHideSiteChrome(pathname);
 
-    if (!user || !profile) return null;
+    if (!user || !profile || hidden) return null;
     const restricted = profile.raceRestriction?.active === true;
     const notices = profile.notices ?? [];
     if (!restricted && notices.length === 0) return null;
@@ -111,7 +115,8 @@ export default function RiderNoticesBanner() {
     };
 
     return (
-        <div>
+        // Sticky with the navbar: cap the height so several notices can't fill a phone screen.
+        <div className="max-h-[40vh] overflow-y-auto shadow-md">
             {restricted && (
                 <Banner severity="danger" title={RESTRICTION_TITLE} message={RESTRICTION_MESSAGE} />
             )}
