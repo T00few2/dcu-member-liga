@@ -328,8 +328,8 @@ def _resolve_subgroup(race_data: dict[str, Any], category: str, zwift_service: A
 def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False) -> list[str]:
     """Point upcoming signups at the target category. Zwift failures are returned, not raised.
 
-    A rider under a race restriction is never moved onto a Zwift pen: their
-    registered signups keep their pen and label, and are taken off Zwift instead.
+    A restricted rider's signups are not rewritten here at all (no pen or label
+    change, same pen or not): they are taken off Zwift and held instead.
     """
     from services.race_signups import _batch_register, _batch_unregister, hold_rider_signups, is_race_restricted
 
@@ -352,6 +352,10 @@ def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False)
     for signup in signups:
         race_id = str(signup.get("raceId") or "")
         zwift_id = str(signup.get("zwiftId") or "")
+        if zwift_id in restricted:
+            # Never touch a restricted rider's pen or label here; hold them instead.
+            hold_races.setdefault(zwift_id, set()).add(race_id)
+            continue
         if restore:
             target_category = str(signup.get("fromCategory") or "")
             current_subgroup = str(signup.get("appliedSubgroupId") or signup.get("toSubgroupId") or "")
@@ -377,9 +381,6 @@ def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False)
             and bool(current_subgroup)
             and target_subgroup != current_subgroup
         )
-        if needs_zwift_move and zwift_id in restricted:
-            hold_races.setdefault(zwift_id, set()).add(race_id)
-            continue
         if needs_zwift_move:
             # A refused move leaves the rider on the pen they already have.
             # Scoring follows that signup, so the category label must stay too.

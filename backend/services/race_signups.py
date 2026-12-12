@@ -904,7 +904,6 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         }
 
     special_ctx = SpecialDivisionContext.for_race(db, race_data) if race_uses_velo2(race_data) else None
-    race_started = is_race_past(race_data)
 
     user_ids = [str((d.to_dict() or {}).get("zwiftId") or d.id) for d in signup_docs]
     users_by_id: dict[str, dict[str, Any]] = {}
@@ -936,29 +935,13 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
             continue
 
         if is_race_restricted(user_data):
-            # Safety net: a restricted rider never goes onto a Zwift pen.
-            if race_started:
-                # Like hold/release: a race under way keeps its pen.
-                skipped += 1
-                continue
-            err = _leave_pen_before_hold(lambda: zwift_service, status, stored_sg, public_id)
-            if err:
-                _write_signup(race_id, zwift_id, {"lastError": err})
+            # Safety net: a restricted rider never goes onto a Zwift pen. Same rules as
+            # restricting them: started races are left alone, held only once off Zwift.
+            held = hold_rider_signups(zwift_id, race_ids={str(race_id)}, zwift_service=zwift_service)
+            for row in held.get("failed") or []:
                 failed += 1
-                errors.append(f"{zwift_id}: {err}")
-                continue
-            _write_signup(
-                race_id,
-                zwift_id,
-                {
-                    "status": SIGNUP_HELD,
-                    "heldFromStatus": status,
-                    "heldAt": _iso_now(),
-                    "subgroupId": "",
-                    "lastError": "",
-                },
-            )
-            skipped += 1
+                errors.append(f"{zwift_id}: {row.get('reason')}")
+            skipped += len(held.get("held") or []) + len(held.get("kept") or [])
             continue
 
         if status == SIGNUP_REGISTERED and not include_reroutes:

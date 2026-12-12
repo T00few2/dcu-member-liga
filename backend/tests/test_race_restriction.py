@@ -446,3 +446,66 @@ def test_sync_leaves_a_restricted_rider_on_the_pen_of_a_started_race(
     stored = fake_db.signups["started"]["100001"].to_dict()
     assert stored["status"] == "registered"
     assert stored["subgroupId"] == "7158672"
+
+
+def test_same_pen_category_transfer_holds_a_restricted_rider(
+    fake_db: FakeDB, zwift: FakeZwiftService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import extensions
+    from services import category_transfer
+
+    _stuck_registered(fake_db)
+    monkeypatch.setattr(extensions, "get_zwift_service", lambda: zwift, raising=False)
+
+    errors = category_transfer._move_pens(fake_db, [{
+        "raceId": "future",
+        "zwiftId": "100001",
+        "status": "registered",
+        "fromCategory": "Diamond",
+        "toCategory": "Ruby",
+        "fromSubgroupId": "7158672",
+        "toSubgroupId": "7158672",
+        "zwiftUserId": "uuid-100001",
+    }])
+
+    assert errors == []
+    zwift.batch_register_participants.assert_not_called()
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "held"
+    assert stored["ligaCategory"] == "Diamond"
+    assert stored["subgroupId"] == ""
+
+
+def test_category_transfer_leaves_a_held_signup_untouched(
+    fake_db: FakeDB, zwift: FakeZwiftService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import extensions
+    from services import category_transfer
+
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_user("100001", _user(category="Diamond", **RESTRICTED))
+    fake_db.add_signup("future", "100001", {
+        "status": "held", "ligaCategory": "Diamond", "subgroupId": "", "zwiftUserId": "uuid-100001",
+    })
+    monkeypatch.setattr(extensions, "get_zwift_service", lambda: zwift, raising=False)
+
+    category_transfer._move_pens(fake_db, [{
+        "raceId": "future",
+        "zwiftId": "100001",
+        "status": "held",
+        "fromCategory": "Diamond",
+        "toCategory": "Ruby",
+        "fromSubgroupId": "",
+        "toSubgroupId": "7158673",
+        "zwiftUserId": "uuid-100001",
+    }])
+
+    zwift.batch_register_participants.assert_not_called()
+    zwift.batch_unregister_participants.assert_not_called()
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "held"
+    assert stored["ligaCategory"] == "Diamond"
+    assert stored["subgroupId"] == ""
