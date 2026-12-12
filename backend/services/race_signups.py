@@ -34,6 +34,13 @@ SIGNUP_FAILED = "failed"
 SIGNUP_HELD = "held"
 OPEN_SIGNUP_STATUSES = {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}
 
+NO_PEN_TO_LEAVE_ERROR = (
+    "Rider is restricted but the signup has no Zwift pen or public ID, so it can't be taken off Zwift."
+)
+RESTRICTED_STILL_ON_ZWIFT_MESSAGE = (
+    "Du er udelukket fra løb, men vi kunne ikke tage dig af Zwift-starten endnu. Kontakt admin."
+)
+
 HELD_SIGNUP_MESSAGE = (
     "Tilmelding gemt, men du kan ikke køre løb før restriktionen er ophævet. Kontakt admin."
 )
@@ -521,7 +528,15 @@ def _hold_new_signup(
     if (existing or {}).get("status") == SIGNUP_REGISTERED:
         # Restricted after signing up but not yet held: take them off the pen now.
         hold_rider_signups(zwift_id, race_ids={race_id})
-        return {"status": SIGNUP_HELD, "message": HELD_SIGNUP_MESSAGE, "subgroupId": None}
+        after = _signups_col(race_id).document(zwift_id).get()
+        stored = after.to_dict() if getattr(after, "exists", False) else {}
+        if str((stored or {}).get("status") or "") == SIGNUP_HELD:
+            return {"status": SIGNUP_HELD, "message": HELD_SIGNUP_MESSAGE, "subgroupId": None}
+        return {
+            "status": str((stored or {}).get("status") or SIGNUP_REGISTERED),
+            "message": RESTRICTED_STILL_ON_ZWIFT_MESSAGE,
+            "subgroupId": str((stored or {}).get("subgroupId") or "") or None,
+        }
     try:
         category = signup_category(race_data, user_data)
     except Exception as exc:  # category is informational while held
@@ -571,10 +586,12 @@ def hold_rider_signups(
     if not db or not str(zwift_id or "").strip():
         return summary
     service = zwift_service
+    user_doc = db.collection("users").document(str(zwift_id)).get()
+    profile_public_id = _zwift_user_id(user_doc.to_dict() or {}) if getattr(user_doc, "exists", False) else ""
     for doc in _rider_signup_docs(zwift_id):
         data = doc.to_dict() or {}
         status = str(data.get("status") or "")
-        race_id = _race_id_from_signup(doc, data)
+        race_id = _signup_race_id(doc, data)
         if not race_id or (race_ids is not None and race_id not in race_ids):
             continue
         if status not in OPEN_SIGNUP_STATUSES:
@@ -589,8 +606,13 @@ def hold_rider_signups(
             continue
 
         subgroup_id = str(data.get("subgroupId") or "").strip()
-        public_id = str(data.get("zwiftUserId") or "").strip()
-        if status == SIGNUP_REGISTERED and subgroup_id and public_id:
+        public_id = str(data.get("zwiftUserId") or profile_public_id or "").strip()
+        if status == SIGNUP_REGISTERED and not (subgroup_id and public_id):
+            # Never mark held while the rider may still be on a pen; retried next time.
+            _write_signup(race_id, str(zwift_id), {"lastError": NO_PEN_TO_LEAVE_ERROR})
+            summary["failed"].append({**entry, "reason": NO_PEN_TO_LEAVE_ERROR})
+            continue
+        if status == SIGNUP_REGISTERED:
             if service is None:
                 service = get_zwift_service()
             code, payload = _batch_unregister(service, subgroup_id, [public_id])
@@ -634,7 +656,7 @@ def release_rider_signups(
         data = doc.to_dict() or {}
         if str(data.get("status") or "") != SIGNUP_HELD:
             continue
-        race_id = _race_id_from_signup(doc, data)
+        race_id = _signup_race_id(doc, data)
         if not race_id:
             continue
         race_doc = db.collection("races").document(race_id).get()
@@ -890,11 +912,18 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
 
         if is_race_restricted(user_data):
             # Safety net: a restricted rider never goes onto a Zwift pen.
-            if status == SIGNUP_REGISTERED and stored_sg and public_id:
-                code, _payload = _batch_unregister(zwift_service, stored_sg, [public_id])
-                if code != 200:
+            if status == SIGNUP_REGISTERED:
+                if not (stored_sg and public_id):
+                    _write_signup(race_id, zwift_id, {"lastError": NO_PEN_TO_LEAVE_ERROR})
                     failed += 1
-                    errors.append(f"{zwift_id}: Zwift unregister failed ({code})")
+                    errors.append(f"{zwift_id}: {NO_PEN_TO_LEAVE_ERROR}")
+                    continue
+                code, payload = _batch_unregister(zwift_service, stored_sg, [public_id])
+                if code != 200:
+                    err = _extract_zwift_message(payload) or f"Zwift unregister failed ({code})"
+                    _write_signup(race_id, zwift_id, {"lastError": err})
+                    failed += 1
+                    errors.append(f"{zwift_id}: {err}")
                     continue
             _write_signup(
                 race_id,
@@ -1103,16 +1132,6 @@ def maybe_sync_after_race_save(race_id: str, race_data: dict[str, Any]) -> dict[
         return {"registered": 0, "failed": 0, "skipped": 0, "moved": 0, "errors": [str(e)]}
 
 
-def _race_id_from_signup(doc: Any, data: dict[str, Any]) -> str:
-    race_id = str(data.get("raceId") or "").strip()
-    if race_id:
-        return race_id
-    try:
-        return str(doc.reference.parent.parent.id)
-    except Exception:
-        return ""
-
-
 def _join_race_names(rows: list[dict[str, Any]]) -> str:
     names = [str(row.get("raceName") or "løbet") for row in rows]
     if len(names) <= 1:
@@ -1295,9 +1314,9 @@ def reroute_open_signups(
         if str(data.get("zwiftId") or doc.id) != str(zwift_id):
             continue
         status = str(data.get("status") or "")
-        if status not in {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}:
+        if status not in OPEN_SIGNUP_STATUSES:
             continue
-        race_id = _race_id_from_signup(doc, data)
+        race_id = _signup_race_id(doc, data)
         if not race_id:
             continue
         race_doc = db.collection("races").document(race_id).get()
@@ -1362,7 +1381,7 @@ def reroute_special_signups(
             continue
         data = doc.to_dict() or {}
         status = str(data.get("status") or "")
-        if status not in {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}:
+        if status not in OPEN_SIGNUP_STATUSES:
             continue
         category = signup_category(race, user_data)
         if not category:

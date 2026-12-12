@@ -352,7 +352,11 @@ export default function RaceCard({
             const data = await res.json();
             await queryClient.invalidateQueries({ queryKey: ['race-signups'] });
             if (res.ok) {
-                setSignupState(data.status === 'failed' || data.status === 'held' ? 'error' : 'success');
+                setSignupState(
+                    data.status === 'failed' || data.status === 'held' || profileQuery.data?.raceRestriction?.active
+                        ? 'error'
+                        : 'success',
+                );
                 setSignupMessage(data.message || 'Tilmeldt!');
             } else {
                 setSignupState('error');

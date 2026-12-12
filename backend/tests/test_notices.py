@@ -197,3 +197,16 @@ def test_dismiss_route_rejects_permanent_notice(monkeypatch: pytest.MonkeyPatch,
         _resp, status = profile_routes.dismiss_profile_notice(closable["id"])
     assert status == 200
     assert closable["id"] in db.stores["users"]["1"]["dismissedNotices"]
+
+
+def test_second_dismissal_keeps_the_first(db: FakeDB) -> None:
+    """Merge-set of one map key: Firestore's field mask is dismissedNotices.<id>, so earlier keys stay."""
+    first = _notice(db, title="Første")
+    second = _notice(db, title="Anden")
+    db.stores["users"]["1"] = {"zwiftId": "1"}
+
+    ns.dismiss_notice(db, "1", "1", first["id"])
+    ns.dismiss_notice(db, "1", "1", second["id"])
+
+    assert set(db.stores["users"]["1"]["dismissedNotices"]) == {first["id"], second["id"]}
+    assert ns.active_notices_for(db, "1", db.stores["users"]["1"]) == []

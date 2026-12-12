@@ -291,3 +291,64 @@ def test_category_transfer_never_registers_a_restricted_rider(
     stored = fake_db.signups["future"]["100001"].to_dict()
     assert stored["status"] == "held"
     assert stored["ligaCategory"] == "Diamond"
+
+
+def test_hold_uses_the_profile_public_id_when_the_signup_has_none(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_user("100001", _user(**RESTRICTED))
+    fake_db.add_signup("future", "100001", {**_registered(), "zwiftUserId": ""})
+
+    rs.hold_rider_signups("100001")
+
+    zwift.batch_unregister_participants.assert_called_once_with(
+        event_subgroup_id="7158672", public_ids=["uuid-100001"],
+    )
+    assert fake_db.signups["future"]["100001"].to_dict()["status"] == "held"
+
+
+def test_hold_never_marks_held_without_a_pen_to_leave(fake_db: FakeDB, zwift: FakeZwiftService) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_signup("future", "100001", {**_registered(), "subgroupId": ""})
+
+    summary = rs.hold_rider_signups("100001")
+
+    zwift.batch_unregister_participants.assert_not_called()
+    assert summary["held"] == []
+    assert summary["failed"][0]["reason"] == rs.NO_PEN_TO_LEAVE_ERROR
+    stored = fake_db.signups["future"]["100001"].to_dict()
+    assert stored["status"] == "registered"
+    assert stored["lastError"] == rs.NO_PEN_TO_LEAVE_ERROR
+
+
+def test_sync_keeps_a_restricted_signup_registered_when_it_cannot_leave_the_pen(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("r1", {**THE_CLASSIC_RACE, "name": "Classic", "date": _future_date()})
+    fake_db.add_user("2", _user(zwiftId="2", zwiftUserId="uuid-2", **RESTRICTED))
+    fake_db.add_signup("r1", "2", {"status": "registered", "zwiftUserId": "uuid-2", "subgroupId": "7158672"})
+    zwift.batch_unregister_participants.return_value = (502, {"message": "down"})
+
+    summary = rs.sync_race_signups("r1", include_reroutes=True)
+
+    assert summary["failed"] == 1
+    zwift.batch_register_participants.assert_not_called()
+    stored = fake_db.signups["r1"]["2"].to_dict()
+    assert stored["status"] == "registered"
+    assert stored["lastError"] == "down"
+
+
+def test_signup_reports_registered_when_a_restricted_rider_cannot_leave_the_pen(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("future", {**THE_CLASSIC_RACE, "name": "Næste", "date": _future_date()})
+    fake_db.add_user("100001", _user(**RESTRICTED))
+    fake_db.add_signup("future", "100001", _registered())
+    zwift.batch_unregister_participants.return_value = (502, {"message": "down"})
+
+    result = rs.signup_rider("future", "100001", _user(**RESTRICTED))
+
+    assert result["status"] == "registered"
+    assert result["message"] == rs.RESTRICTED_STILL_ON_ZWIFT_MESSAGE
+    zwift.batch_register_participants.assert_not_called()
