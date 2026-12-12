@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { shouldHideSiteChrome } from '@/components/layout/siteChrome';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
@@ -89,8 +90,7 @@ export default function RiderNoticesBanner() {
     const profileQuery = useProfileQuery();
     const profile = profileQuery.data;
     const pathname = usePathname();
-    // Same pages as the navbar hides on (live views and stream overlays).
-    const hidden = pathname === '/live' || pathname?.startsWith('/live/') || pathname?.startsWith('/live-race/overlay');
+    const hidden = shouldHideSiteChrome(pathname);
 
     if (!user || !profile || hidden) return null;
     const restricted = profile.raceRestriction?.active === true;

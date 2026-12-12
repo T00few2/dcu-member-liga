@@ -7,6 +7,7 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import SignInModal from "@/components/SignInModal";
+import { shouldHideSiteChrome } from "@/components/layout/siteChrome";
 
 function NavLink(props: React.ComponentProps<typeof Link>) {
     return <Link prefetch={false} {...props} />;
@@ -21,7 +22,7 @@ export default function Navbar() {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const pathname = usePathname();
-    const hideNavbar = pathname === '/live' || pathname?.startsWith('/live/') || pathname?.startsWith('/live-race/overlay');
+    const hideNavbar = shouldHideSiteChrome(pathname);
 
     // Close drawer when route changes
     useEffect(() => {
@@ -68,7 +69,8 @@ export default function Navbar() {
 
     return (
         <>
-            <nav className="bg-primary text-white p-4 sticky top-0 z-40 shadow-md">
+            {/* SiteShell makes the header (navbar + rider notices) sticky. */}
+            <nav className="bg-primary text-white p-4 shadow-md">
                 <div className="container mx-auto flex justify-between items-center">
 
                     <div className="flex items-center gap-4">
