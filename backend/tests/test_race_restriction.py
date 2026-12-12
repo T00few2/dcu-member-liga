@@ -429,3 +429,20 @@ def test_signup_by_restricted_rider_keeps_the_real_prior_status(fake_db: FakeDB,
     assert result["status"] == "held"
     zwift.batch_unregister_participants.assert_not_called()
     assert fake_db.signups["future"]["100001"].to_dict()["heldFromStatus"] == "failed"
+
+
+def test_sync_leaves_a_restricted_rider_on_the_pen_of_a_started_race(
+    fake_db: FakeDB, zwift: FakeZwiftService,
+) -> None:
+    fake_db.add_race("started", {**THE_CLASSIC_RACE, "name": "I gang", "date": _past_date()})
+    fake_db.add_user("100001", _user(**RESTRICTED))
+    fake_db.add_signup("started", "100001", _registered())
+
+    summary = rs.sync_race_signups("started", include_reroutes=True)
+
+    assert summary["skipped"] == 1
+    zwift.batch_unregister_participants.assert_not_called()
+    zwift.batch_register_participants.assert_not_called()
+    stored = fake_db.signups["started"]["100001"].to_dict()
+    assert stored["status"] == "registered"
+    assert stored["subgroupId"] == "7158672"

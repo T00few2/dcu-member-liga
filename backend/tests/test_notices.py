@@ -42,6 +42,18 @@ class Ref:
         else:
             self._store[self.id] = dict(data)
 
+    def update(self, data):
+        """Like Firestore: the doc must exist; dotted keys set one nested field."""
+        if self.id not in self._store:
+            raise KeyError(f"No document to update: {self.id}")
+        current = self._store[self.id]
+        for key, value in data.items():
+            *parents, leaf = key.split(".")
+            target = current
+            for part in parents:
+                target = target.setdefault(part, {})
+            target[leaf] = value
+
     def delete(self):
         self._store.pop(self.id, None)
 
@@ -200,13 +212,15 @@ def test_dismiss_route_rejects_permanent_notice(monkeypatch: pytest.MonkeyPatch,
 
 
 def test_second_dismissal_keeps_the_first(db: FakeDB) -> None:
-    """Merge-set of one map key: Firestore's field mask is dismissedNotices.<id>, so earlier keys stay."""
+    """Each dismissal updates only dismissedNotices.<id>, so earlier keys stay."""
     first = _notice(db, title="Første")
     second = _notice(db, title="Anden")
     db.stores["users"]["1"] = {"zwiftId": "1"}
 
     ns.dismiss_notice(db, "1", "1", first["id"])
     ns.dismiss_notice(db, "1", "1", second["id"])
+    # A whole-map write would drop the first key; the update must not.
+    assert db.stores["users"]["1"]["zwiftId"] == "1"
 
     assert set(db.stores["users"]["1"]["dismissedNotices"]) == {first["id"], second["id"]}
     assert ns.active_notices_for(db, "1", db.stores["users"]["1"]) == []

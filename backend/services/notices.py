@@ -247,6 +247,7 @@ def dismiss_notice(db, user_doc_id: str, zwift_id: str, notice_id: str) -> None:
         raise NoticeError("Notice not found", 404)
     if notice["kind"] != "closable":
         raise NoticeError("This notice can't be closed", 400)
-    db.collection("users").document(str(user_doc_id)).set(
-        {"dismissedNotices": {notice["id"]: _iso_now()}}, merge=True,
+    # Dotted path: adds this one key and leaves the rider's other dismissals alone.
+    db.collection("users").document(str(user_doc_id)).update(
+        {f"dismissedNotices.{notice['id']}": _iso_now()},
     )
