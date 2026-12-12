@@ -7,6 +7,8 @@ import type { Route } from '@/types/admin';
 // The hooks/queries barrel pulls in every query hook, some of which import
 // lib/firebase at module load time; stub it out since this test never touches auth.
 vi.mock('@/lib/firebase', () => ({ app: {}, auth: {}, db: {}, storage: {} }));
+// Queries wait for sign-in state; render as signed out with that state known.
+vi.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: null, authReady: true, loading: false }) }));
 
 const { default: RoutePlanningTab } = await import('@/components/admin/league-manager/RoutePlanningTab');
 

@@ -2,8 +2,7 @@
 
 import { Suspense, useCallback, useState, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useAuth } from '@/lib/auth-context';
-import { useLeagueSettingsQuery, useParticipantsQuery, useRacesQuery, useRaceSignupsQuery } from '@/hooks/queries';
+import { useLeagueSettingsQuery, useParticipantsQuery, useRaceSummariesQuery, useRaceSignupsQuery } from '@/hooks/queries';
 import RaceSignupSelect from '@/components/RaceSignupSelect';
 import { filterRidersBySignupIds } from '@/lib/raceSignupOptions';
 import {
@@ -193,9 +192,8 @@ function CategoryPill({ name, cats }: { name: string; cats?: LigaCategoryDef[] }
 }
 
 function ParticipantsPageContent() {
-  const { loading: authLoading } = useAuth();
   const participantsQuery = useParticipantsQuery();
-  const racesQuery = useRacesQuery();
+  const racesQuery = useRaceSummariesQuery();
   const { data: leagueSettings } = useLeagueSettingsQuery();
   const ligaCats = useMemo(() => effectiveLigaCategories(leagueSettings), [leagueSettings]);
   const ligaKatOrder = useMemo(() => ligaCategoryNames(leagueSettings), [leagueSettings]);
@@ -292,7 +290,9 @@ function ParticipantsPageContent() {
     };
   }
 
-  if (authLoading || participantsQuery.isLoading) return <div className="p-8 text-center text-muted-foreground">Indlæser deltagere...</div>;
+  // isPending also covers the moment before sign-in resolves (query not yet enabled),
+  // without waiting for the rest of the auth chain (profile, claims).
+  if (participantsQuery.isPending) return <div className="p-8 text-center text-muted-foreground">Indlæser deltagere...</div>;
 
   if (participantsQuery.isError) return <div className="p-8 text-center text-red-600">Kunne ikke hente deltagere</div>;
 

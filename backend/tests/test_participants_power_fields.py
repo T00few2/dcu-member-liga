@@ -55,6 +55,7 @@ def _fetch(app: Flask, monkeypatch: pytest.MonkeyPatch, users: list) -> list:
     monkeypatch.setattr(users_stats_routes, "_load_liga_settings", lambda _db: {})
     monkeypatch.setattr(users_stats_routes, "_resolve_categories", lambda _s: [])
     monkeypatch.setattr(users_stats_routes, "serialize_liga_category", lambda *_a, **_k: None)
+    users_stats_routes._participants_cache.clear()
 
     service = MagicMock()
     service.get_all_participants.return_value = users
@@ -182,3 +183,28 @@ def test_drops_a_padded_5s_effort_only_when_nothing_clean_anchors_it(app, monkey
 
     assert participant["cp5s"] is None
     assert participant["cp5sEstimated"] is True
+
+
+def test_lookup_returns_club_category_and_weight_only(app, monkeypatch):
+    rider = _user("42", {"weightInGrams": 70000}, {"relevantCpEfforts": _relevant({60: 400})})
+    _fetch(app, monkeypatch, [rider])
+
+    response = app.test_client().get("/participants/lookup", headers={"Authorization": "Bearer t"})
+
+    assert response.status_code == 200
+    assert response.get_json()["riders"] == {
+        "42": {"club": "Danish Zwift Racers", "category": "N/A", "weightInGrams": 70000},
+    }
+
+
+def test_rows_are_cached_between_requests(app, monkeypatch):
+    rider = _user("7", {"weightInGrams": 70000}, {})
+    _fetch(app, monkeypatch, [rider])
+    service = users_stats_routes.UserService
+
+    app.test_client().get("/participants?limit=2000", headers={"Authorization": "Bearer t"})
+    app.test_client().get("/participants?limit=2000", headers={"Authorization": "Bearer t"})
+
+    # The first _fetch used limit 1000; both limit-2000 calls share one read.
+    assert service.get_all_participants.call_count == 2
+    assert service.get_all_participants.call_args.kwargs["fields"] == users_stats_routes.PARTICIPANT_FIELDS

@@ -1,4 +1,4 @@
-export { useRacesQuery } from './useRacesQuery';
+export { useRacesQuery, useRaceSummariesQuery } from './useRacesQuery';
 export { useStageRacesQuery } from './useStageRacesQuery';
 export { useLeagueSettingsQuery } from './useLeagueSettingsQuery';
 export { useLeagueStandingsQuery } from './useLeagueStandingsQuery';
@@ -7,6 +7,8 @@ export { useRoutesQuery } from './useRoutesQuery';
 export { useRouteTimeEstimatesQuery } from './useRouteTimeEstimatesQuery';
 export type { RouteTimeEstimate, RouteTimeEstimatesData } from './useRouteTimeEstimatesQuery';
 export { useParticipantsQuery } from './useParticipantsQuery';
+export { useParticipantLookupQuery } from './useParticipantLookupQuery';
+export type { ParticipantLookupRow } from './useParticipantLookupQuery';
 export { useWomenResultsQuery } from './useWomenResultsQuery';
 export type { WomenResults } from './useWomenResultsQuery';
 export { useMyRaceSignupsQuery, useRaceSignupsQuery, useRaceSignupCountsQuery } from './useRaceSignupsQuery';

@@ -16,6 +16,7 @@ from routes.policy import policy_bp
 from routes.posts import posts_bp
 from routes.club_api import club_api_bp
 from utils.logging_setup import configure_logging
+from utils.http_compression import gzip_json_response
 
 # ---------------------------------------------------------------------------
 # Configure structured logging before anything else.
@@ -99,10 +100,10 @@ def create_app():
         allowed = get_cors_origin(origin)
         if allowed:
             response.headers['Access-Control-Allow-Origin'] = allowed
-            response.headers['Vary'] = 'Origin'
+            response.vary.add('Origin')
         response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
         response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
-        return response
+        return gzip_json_response(response, flask_request.headers.get('Accept-Encoding', ''))
 
     return app
 

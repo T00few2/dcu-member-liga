@@ -5,12 +5,15 @@ from __future__ import annotations
 import copy
 import json
 import os
+from functools import lru_cache
 from typing import Any
 
 from services.road_geometry import get_road, nearest_road_percent, road_segment_length
 
 
+@lru_cache(maxsize=64)
 def _load_json(path: str) -> Any:
+    """Parse a static game-data file once per process. Callers only read the result."""
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
 

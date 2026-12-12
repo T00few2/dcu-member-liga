@@ -170,11 +170,10 @@ class UserService:
         return [User(doc_snapshot=doc) for doc in docs]
 
     @staticmethod
-    def get_all_participants(limit: int = 100) -> list[User]:
-        docs = (
-            db.collection('users')
-            .where('registration.status', '==', 'complete')
-            .limit(limit)
-            .stream()
-        )
+    def get_all_participants(limit: int = 100, fields: list[str] | None = None) -> list[User]:
+        """Registered riders. Pass `fields` to read only those top-level fields (a Firestore field mask)."""
+        query = db.collection('users').where('registration.status', '==', 'complete')
+        if fields:
+            query = query.select(fields)
+        docs = query.limit(limit).stream()
         return [User(doc_snapshot=doc) for doc in docs]
