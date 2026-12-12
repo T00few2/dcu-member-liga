@@ -1238,6 +1238,23 @@ def _reroute_signup(
     summary["moved"].append({**entry, "penChanged": pen_changed, "subgroupId": target_sg or current_sg})
 
 
+def _hold_instead_of_reroute(
+    zwift_id: str,
+    summary: dict[str, list[dict[str, Any]]],
+    *,
+    race_ids: set[str] | None = None,
+    service: Any | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """A restricted rider is never moved onto a pen: retry taking them off instead.
+
+    Covers signups still "registered" because an earlier Zwift unregister failed.
+    """
+    held = hold_rider_signups(zwift_id, race_ids=race_ids, zwift_service=service, now=now)
+    summary["failed"].extend(held.get("failed") or [])
+    return summary
+
+
 def reroute_open_signups(
     zwift_id: str,
     category: str,
@@ -1261,6 +1278,10 @@ def reroute_open_signups(
         except Exception as exc:
             logger.warning("Zwift unavailable for pen reroute: %s", exc)
             service = None
+
+    user_doc = db.collection("users").document(str(zwift_id)).get()
+    if getattr(user_doc, "exists", False) and is_race_restricted(user_doc.to_dict() or {}):
+        return _hold_instead_of_reroute(str(zwift_id), summary, service=service, now=now)
 
     try:
         docs = list(db.collection_group("signups").where("zwiftId", "==", str(zwift_id)).stream())
@@ -1327,6 +1348,10 @@ def reroute_special_signups(
         except Exception as exc:
             logger.warning("Zwift unavailable for special reroute: %s", exc)
             service = None
+
+    if is_race_restricted(user_data):
+        race_ids = {str(r.get("id") or "") for r in event_races(db, event_id)}
+        return _hold_instead_of_reroute(str(zwift_id), summary, race_ids=race_ids, service=service, now=now)
 
     for race in event_races(db, event_id):
         race_id = str(race.get("id") or "")
