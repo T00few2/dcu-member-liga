@@ -45,7 +45,9 @@ export function useProfileQuery() {
     const { user } = useAuth();
 
     return useQuery<ProfileData | null>({
-        queryKey: ['profile'],
+        // Scoped by uid so one rider's cached profile is never shown to the next.
+        // invalidateQueries({ queryKey: ['profile'] }) still matches by prefix.
+        queryKey: ['profile', user?.uid ?? null],
         queryFn: async () => {
             const token = await user!.getIdToken();
             const res = await fetch(`${API_URL}/profile`, {

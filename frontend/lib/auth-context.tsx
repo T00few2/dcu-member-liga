@@ -116,6 +116,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
+  // Data that belongs to the signed-in rider. Cleared on sign-out so the next
+  // person on this browser never sees it (pages no longer wait for /profile).
+  const clearUserScopedQueries = useCallback(() => {
+    queryClient.removeQueries({ queryKey: ['profile'] });
+    queryClient.removeQueries({ queryKey: ['participants'] });
+  }, [queryClient]);
+
   const fetchProfile = useCallback(async (currentUser: User) => {
     try {
       const idToken = await currentUser.getIdToken();
@@ -126,8 +133,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (res.ok) {
         const data = await res.json();
-        // Same payload as useProfileQuery (['profile']): seed it so pages skip a second /profile call.
-        queryClient.setQueryData(['profile'], data);
+        // Same payload as useProfileQuery: seed it so pages skip a second /profile call.
+        queryClient.setQueryData(['profile', currentUser.uid], data);
         setIsRegistered(!!data.registered);
         setHasSeenWelcomeModal(!!data.welcomeSeen);
         setWeightVerificationStatus(data.weightVerificationStatus || 'none');
@@ -188,6 +195,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await Promise.all([fetchProfile(user), fetchClaims(user)]);
       } else {
         setUser(null);
+        clearUserScopedQueries();
         setIsRegistered(false);
         setProfileLoaded(false);
         setRealIsAdmin(false);
@@ -203,7 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
     });
     return () => unsubscribe();
-  }, [fetchProfile, fetchClaims]);
+  }, [fetchProfile, fetchClaims, clearUserScopedQueries]);
 
   useEffect(() => {
     if (loading) return;
@@ -336,10 +344,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       queryClient.removeQueries({ queryKey: ['notification-state'] });
       queryClient.removeQueries({ queryKey: ['profile-dr-verifications'] });
       queryClient.removeQueries({ queryKey: ['unread-news-anonymous'] });
+      clearUserScopedQueries();
     } catch (error) {
       console.error("Error signing out", error);
     }
-  }, [queryClient]);
+  }, [queryClient, clearUserScopedQueries]);
 
   const requestNotificationPermission = async () => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
