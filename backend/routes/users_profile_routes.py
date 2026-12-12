@@ -14,6 +14,17 @@ from services.results.special_races import velo2_category
 from services.special_divisions import rider_special_divisions
 
 
+def _safe_notices(zwift_id: str | None, user_data: dict) -> list:
+    """Never let a notice lookup break the profile."""
+    try:
+        from services.notices import active_notices_for
+
+        return active_notices_for(db, zwift_id, user_data)
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.warning("Notices lookup failed: %s", exc)
+        return []
+
+
 def _safe_special_divisions(user_data: dict) -> dict:
     """Never let a special-event lookup break the profile."""
     try:
@@ -184,6 +195,11 @@ def get_profile():
                     "velo2Category": velo2_category(user._data),
                     # Per open vELO2 special event: the rider's division, options and lock state.
                     "specialDivisions": _safe_special_divisions(user._data),
+                    # Admin restriction: signups are held off Zwift. Reason stays admin-only.
+                    "raceRestriction": {
+                        "active": (user._data.get("raceRestriction") or {}).get("active") is True,
+                    },
+                    "notices": _safe_notices(user.zwift_id, user._data),
                 }
             ),
             200,
@@ -740,6 +756,30 @@ def get_notification_state():
         return jsonify(_notification_state_payload(user, uid)), 200
     except Exception as e:
         logger.error("Notification state error: %s", e)
+        return jsonify({"message": str(e)}), 500
+
+
+@users_bp.route("/profile/notices/<notice_id>/dismiss", methods=["POST"])
+def dismiss_profile_notice(notice_id: str):
+    try:
+        try:
+            decoded_token = verify_user_token(request)
+        except AuthzError as e:
+            return jsonify({"message": e.message}), e.status_code
+        if not db:
+            return jsonify({"message": "Database not available"}), 500
+        user = UserService.get_user_by_auth_uid(decoded_token["uid"])
+        if not user:
+            return jsonify({"message": "User profile not found"}), 404
+        from services.notices import NoticeError, dismiss_notice
+
+        try:
+            dismiss_notice(db, str(user.id), str(user.zwift_id or user.id), notice_id)
+        except NoticeError as e:
+            return jsonify({"message": e.message}), e.status_code
+        return jsonify({"ok": True}), 200
+    except Exception as e:
+        logger.error("dismiss_profile_notice error: %s", e)
         return jsonify({"message": str(e)}), 500
 
 

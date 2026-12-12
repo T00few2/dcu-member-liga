@@ -20,6 +20,18 @@ interface LigaCategory {
     manualAssignedCategory?: string;
 }
 
+/** Admin-written message shown to a logged-in rider (GET /profile). */
+export interface RiderNotice {
+    id: string;
+    title: string;
+    message: string;
+    severity: 'info' | 'warning' | 'danger';
+    /** 'permanent' stays until an admin removes it; 'closable' the rider can close. */
+    kind: 'permanent' | 'closable';
+    linkUrl?: string;
+    linkLabel?: string;
+}
+
 export interface ProfileData {
     name: string;
     zwiftId: string;
@@ -39,6 +51,9 @@ export interface ProfileData {
         canEnterUnlockCode?: boolean;
         assignment?: string;
     } | null;
+    /** Active while an admin holds the rider's signups off Zwift. */
+    raceRestriction?: { active: boolean };
+    notices?: RiderNotice[];
 }
 
 export function useProfileQuery() {

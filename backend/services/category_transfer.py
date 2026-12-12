@@ -326,10 +326,20 @@ def _resolve_subgroup(race_data: dict[str, Any], category: str, zwift_service: A
 
 
 def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False) -> list[str]:
-    """Point upcoming signups at the target category. Zwift failures are returned, not raised."""
-    from services.race_signups import _batch_register, _batch_unregister
+    """Point upcoming signups at the target category. Zwift failures are returned, not raised.
+
+    A restricted rider's signups are not rewritten here at all (no pen or label
+    change, same pen or not): they are taken off Zwift and held instead.
+    """
+    from services.race_signups import _batch_register, _batch_unregister, hold_rider_signups, is_race_restricted
 
     errors: list[str] = []
+    restricted: set[str] = set()
+    for zid in {str(item.get("zwiftId") or "") for item in signups} - {""}:
+        user_doc = db.collection("users").document(zid).get()
+        if getattr(user_doc, "exists", False) and is_race_restricted(user_doc.to_dict() or {}):
+            restricted.add(zid)
+    hold_races: dict[str, set[str]] = {}
     zwift_service = None
     try:
         from extensions import get_zwift_service
@@ -342,6 +352,10 @@ def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False)
     for signup in signups:
         race_id = str(signup.get("raceId") or "")
         zwift_id = str(signup.get("zwiftId") or "")
+        if zwift_id in restricted:
+            # Never touch a restricted rider's pen or label here; hold them instead.
+            hold_races.setdefault(zwift_id, set()).add(race_id)
+            continue
         if restore:
             target_category = str(signup.get("fromCategory") or "")
             current_subgroup = str(signup.get("appliedSubgroupId") or signup.get("toSubgroupId") or "")
@@ -390,6 +404,10 @@ def _move_pens(db: Any, signups: list[dict[str, Any]], *, restore: bool = False)
             update["subgroupId"] = target_subgroup
             signup["appliedSubgroupId"] = target_subgroup
         db.collection("races").document(race_id).collection("signups").document(zwift_id).set(update, merge=True)
+    for zid, race_ids in hold_races.items():
+        held = hold_rider_signups(zid, race_ids=race_ids, zwift_service=zwift_service)
+        for row in held.get("failed") or []:
+            errors.append(f"{row.get('raceId')}: rider is restricted; Zwift unregister failed ({row.get('reason')})")
     return errors
 
 

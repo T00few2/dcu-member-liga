@@ -92,7 +92,8 @@ export default function UsersOverview({ onUserSelect }: { onUserSelect?: (userId
                 r.club.toLowerCase().includes(q) ||
                 r.zwiftId.toLowerCase().includes(q) ||
                 r.trainer.toLowerCase().includes(q) ||
-                r.category.toLowerCase().includes(q)
+                r.category.toLowerCase().includes(q) ||
+                (!!r.restricted && 'restricted'.startsWith(q))
             )
             : rows;
 

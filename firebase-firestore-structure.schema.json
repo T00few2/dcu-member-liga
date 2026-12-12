@@ -84,6 +84,13 @@
         "$ref": "#/$defs/policyDoc"
       }
     },
+    "notices": {
+      "type": "array",
+      "description": "Admin-written notices shown under the navbar to logged-in riders (one rider or all riders).",
+      "items": {
+        "$ref": "#/$defs/noticeDoc"
+      }
+    },
     "posts": {
       "type": "array",
       "description": "Nyheder blog posts. Comments live at posts/{postId}/comments.",
@@ -1045,6 +1052,29 @@
         }
       }
     },
+    "noticeDoc": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Stored at notices/{noticeId}",
+      "properties": {
+        "_id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "danger"] },
+        "kind": { "type": "string", "enum": ["permanent", "closable"], "description": "permanent stays until an admin removes it; closable the rider can close" },
+        "audience": { "type": "string", "enum": ["user", "all"] },
+        "zwiftId": { "type": "string", "description": "Rider for audience=user; empty for all" },
+        "active": { "type": "boolean", "description": "false = removed by an admin" },
+        "startsAt": { "anyOf": [{ "$ref": "#/$defs/timestampString" }, { "type": "null" }] },
+        "endsAt": { "anyOf": [{ "$ref": "#/$defs/timestampString" }, { "type": "null" }] },
+        "linkUrl": { "type": "string", "description": "Site path (/...) or https URL" },
+        "linkLabel": { "type": "string" },
+        "createdAt": { "$ref": "#/$defs/timestampString" },
+        "createdBy": { "type": "string" },
+        "updatedAt": { "$ref": "#/$defs/timestampString" },
+        "updatedBy": { "type": "string" }
+      }
+    },
     "postDoc": {
       "type": "object",
       "additionalProperties": true,
@@ -1420,7 +1450,20 @@
         },
         "status": {
           "type": "string",
-          "enum": ["pending", "registered", "failed"]
+          "enum": ["pending", "registered", "failed", "held"],
+          "description": "held = kept on the site while the rider has an active raceRestriction; never on a Zwift pen"
+        },
+        "heldFromStatus": {
+          "type": "string",
+          "enum": ["pending", "registered", "failed"],
+          "description": "Status the signup had when it was held"
+        },
+        "heldAt": {
+          "$ref": "#/$defs/timestampString"
+        },
+        "releasedAt": {
+          "$ref": "#/$defs/timestampString",
+          "description": "When a lifted restriction set the held signup back to pending"
         },
         "signedUpAt": {
           "$ref": "#/$defs/timestampString"
@@ -2099,6 +2142,24 @@
         },
         "welcomeSeen": {
           "type": "boolean"
+        },
+        "raceRestriction": {
+          "type": "object",
+          "description": "Admin restriction from racing (e.g. unpaid club membership). While active, signups are held off Zwift.",
+          "additionalProperties": false,
+          "properties": {
+            "active": { "type": "boolean" },
+            "reason": { "type": "string", "description": "Internal admin note; never sent to the rider" },
+            "setAt": { "$ref": "#/$defs/timestampString" },
+            "setBy": { "type": "string", "description": "Admin Firebase uid" },
+            "liftedAt": { "anyOf": [{ "$ref": "#/$defs/timestampString" }, { "type": "null" }] },
+            "liftedBy": { "type": ["string", "null"] }
+          }
+        },
+        "dismissedNotices": {
+          "type": "object",
+          "description": "Closable notices this rider closed: noticeId -> ISO time",
+          "additionalProperties": { "$ref": "#/$defs/timestampString" }
         },
         "dualRecordingOptIn": {
           "type": "boolean",

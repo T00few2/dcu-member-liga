@@ -40,6 +40,10 @@ interface RaceCardProps {
     deferElevation?: boolean;
 }
 
+// Same text as RESTRICTED_STILL_ON_ZWIFT_MESSAGE in backend/services/race_signups.py.
+const RESTRICTED_STILL_ON_ZWIFT_MESSAGE =
+    'Du er udelukket fra løb, men vi kunne ikke tage dig af Zwift-starten endnu. Kontakt admin.';
+
 const normalize = (value?: string | null) => (value || '').trim().toLowerCase();
 const slugify = (value?: string | null) =>
     normalize(value)
@@ -158,12 +162,18 @@ export default function RaceCard({
     const [signupState, setSignupState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
     const [signupMessage, setSignupMessage] = useState('');
     const [showUnsignupConfirm, setShowUnsignupConfirm] = useState(false);
-    const isSignedUp = persistedStatus === 'pending' || persistedStatus === 'registered';
+    // 'held': kept on the site while an admin restricts the rider; not on Zwift.
+    const isHeld = persistedStatus === 'held';
+    const isSignedUp = persistedStatus === 'pending' || persistedStatus === 'registered' || isHeld;
+    // Restricted but Zwift wouldn't let go yet: still registered/failed on the pen.
+    const stuckOnZwift = profileQuery.data?.raceRestriction?.active === true
+        && (persistedStatus === 'registered' || persistedStatus === 'failed');
     const slotStart = slotStartMs(race, userCategory);
     const [canRecordHere, setCanRecordHere] = useState(false);
     useEffect(() => { setCanRecordHere(browserCanRecord()); }, []);
     const showDualRecorder = !isPublicVariant
         && isSignedUp
+        && !isHeld
         && profileQuery.data?.dualRecordingMethod === 'direct'
         && slotStart != null
         && recorderWindowOpen(slotStart)
@@ -349,7 +359,11 @@ export default function RaceCard({
             const data = await res.json();
             await queryClient.invalidateQueries({ queryKey: ['race-signups'] });
             if (res.ok) {
-                setSignupState(data.status === 'failed' ? 'error' : 'success');
+                setSignupState(
+                    data.status === 'failed' || data.status === 'held' || profileQuery.data?.raceRestriction?.active
+                        ? 'error'
+                        : 'success',
+                );
                 setSignupMessage(data.message || 'Tilmeldt!');
             } else {
                 setSignupState('error');
@@ -597,7 +611,11 @@ export default function RaceCard({
                                             </button>
                                         </div>
                                         <p className="text-xs text-center text-muted-foreground">
-                                            {persistedStatus === 'pending' && !racePassHref
+                                            {isHeld
+                                                ? 'Din tilmelding er gemt, men du er ikke på Zwift-starten, så længe du er udelukket fra løb. Kontakt admin. '
+                                                : stuckOnZwift
+                                                ? `${RESTRICTED_STILL_ON_ZWIFT_MESSAGE} `
+                                                : persistedStatus === 'pending' && !racePassHref
                                                 ? 'Du tilmeldes automatisk på Zwift når løbspas er klar. '
                                                 : persistedStatus === 'registered'
                                                 ? 'Du er tilmeldt på Zwift. '
@@ -630,7 +648,9 @@ export default function RaceCard({
                                 )}
                                 {(signupMessage || persistedStatus === 'failed') && (
                                     <p className={`text-sm text-center ${signupState === 'error' || persistedStatus === 'failed' ? 'text-red-500' : 'text-green-600'}`}>
-                                        {signupMessage || (persistedStatus === 'failed' ? 'Tilmelding på Zwift fejlede — prøv igen.' : '')}
+                                        {signupMessage || (persistedStatus === 'failed'
+                                            ? (stuckOnZwift ? RESTRICTED_STILL_ON_ZWIFT_MESSAGE : 'Tilmelding på Zwift fejlede — prøv igen.')
+                                            : '')}
                                     </p>
                                 )}
                             </div>

@@ -50,8 +50,25 @@ export { useRouteElevationQuery } from './useRouteElevationQuery';
 export type { RouteElevationData } from './useRouteElevationQuery';
 export { useRaceSegmentsQuery } from './useRaceSegmentsQuery';
 export { useProfileQuery } from './useProfileQuery';
-export type { ProfileData } from './useProfileQuery';
+export type { ProfileData, RiderNotice } from './useProfileQuery';
 export { useNotificationStateQuery } from './useNotificationStateQuery';
 export type { NotificationState } from './useNotificationStateQuery';
 export { useProfileDrVerificationsQuery } from './useProfileDrVerificationsQuery';
 export type { ProfileDrVerification } from './useProfileDrVerificationsQuery';
+export {
+    useAdminNoticesQuery,
+    useSaveNoticeMutation,
+    useDeleteNoticeMutation,
+    useRaceRestrictionQuery,
+    useSetRaceRestrictionMutation,
+} from './useAdminNoticesQuery';
+export type {
+    AdminNotice,
+    AdminNoticeInput,
+    NoticeAudience,
+    NoticeKind,
+    NoticeSeverity,
+    RaceRestriction,
+    RaceRestrictionData,
+    RestrictionSignup,
+} from './useAdminNoticesQuery';

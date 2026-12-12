@@ -30,6 +30,20 @@ _PROFILE_CAP_ERROR = "max.batch.signup.profiles.exceeded"
 SIGNUP_PENDING = "pending"
 SIGNUP_REGISTERED = "registered"
 SIGNUP_FAILED = "failed"
+# Kept on the site while an admin restricts the rider; never on a Zwift pen.
+SIGNUP_HELD = "held"
+OPEN_SIGNUP_STATUSES = {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}
+
+NO_PEN_TO_LEAVE_ERROR = (
+    "Rider is restricted but the signup has no Zwift pen or public ID, so it can't be taken off Zwift."
+)
+RESTRICTED_STILL_ON_ZWIFT_MESSAGE = (
+    "Du er udelukket fra løb, men vi kunne ikke tage dig af Zwift-starten endnu. Kontakt admin."
+)
+
+HELD_SIGNUP_MESSAGE = (
+    "Tilmelding gemt, men du kan ikke køre løb før restriktionen er ophævet. Kontakt admin."
+)
 
 
 class SignupError(Exception):
@@ -99,6 +113,12 @@ def race_has_event_id(race_data: dict[str, Any]) -> bool:
 
 def _signups_col(race_id: str):
     return db.collection("races").document(str(race_id)).collection("signups")
+
+
+def is_race_restricted(user_data: dict[str, Any] | None) -> bool:
+    """True while an admin has restricted this rider from racing."""
+    restriction = (user_data or {}).get("raceRestriction")
+    return isinstance(restriction, dict) and restriction.get("active") is True
 
 
 def _zwift_user_id(user_data: dict[str, Any]) -> str:
@@ -472,6 +492,16 @@ def signup_rider(race_id: str, user_doc_id: str, user_data: dict[str, Any]) -> d
     existing_doc = _signups_col(race_id).document(zwift_id).get()
     existing = existing_doc.to_dict() if existing_doc.exists else None
 
+    if is_race_restricted(user_data):
+        return _hold_new_signup(
+            race_id=str(race_id),
+            race_data=race_data,
+            user_data=user_data,
+            zwift_id=zwift_id,
+            zwift_user_id=zwift_user_id,
+            existing=existing,
+        )
+
     zwift_service = get_zwift_service()
     return _register_one(
         race_id=str(race_id),
@@ -481,6 +511,209 @@ def signup_rider(race_id: str, user_doc_id: str, user_data: dict[str, Any]) -> d
         zwift_service=zwift_service,
         existing=existing,
     )
+
+
+def _hold_new_signup(
+    *,
+    race_id: str,
+    race_data: dict[str, Any],
+    user_data: dict[str, Any],
+    zwift_id: str,
+    zwift_user_id: str,
+    existing: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Save a restricted rider's signup; a signup that may be on a pen leaves Zwift first."""
+    existing_status = str((existing or {}).get("status") or "")
+    if existing_status == SIGNUP_HELD:
+        return {"status": SIGNUP_HELD, "message": HELD_SIGNUP_MESSAGE, "subgroupId": None}
+    existing_sg = str((existing or {}).get("subgroupId") or "").strip()
+    if existing_status in OPEN_SIGNUP_STATUSES and _may_be_on_pen(existing_status, existing_sg):
+        # Restricted after signing up but not yet held: take them off the pen now.
+        hold_rider_signups(zwift_id, race_ids={race_id})
+        after = _signups_col(race_id).document(zwift_id).get()
+        stored = after.to_dict() if getattr(after, "exists", False) else {}
+        if str((stored or {}).get("status") or "") == SIGNUP_HELD:
+            return {"status": SIGNUP_HELD, "message": HELD_SIGNUP_MESSAGE, "subgroupId": None}
+        return {
+            "status": str((stored or {}).get("status") or existing_status),
+            "message": RESTRICTED_STILL_ON_ZWIFT_MESSAGE,
+            "subgroupId": str((stored or {}).get("subgroupId") or "") or None,
+        }
+    try:
+        category = signup_category(race_data, user_data)
+    except Exception as exc:  # category is informational while held
+        logger.warning("Could not resolve division for held signup %s on %s: %s", zwift_id, race_id, exc)
+        category = ""
+    now = _iso_now()
+    _write_signup(
+        race_id,
+        zwift_id,
+        {
+            "zwiftId": zwift_id,
+            "raceId": str(race_id),
+            "zwiftUserId": zwift_user_id,
+            "name": str(user_data.get("name") or "").strip(),
+            "club": str(user_data.get("club") or "").strip(),
+            "ligaCategory": category,
+            "divisionRating": signup_division_rating(race_data),
+            "signedUpAt": (existing or {}).get("signedUpAt") or now,
+            "status": SIGNUP_HELD,
+            "heldFromStatus": existing_status if existing_status in OPEN_SIGNUP_STATUSES else SIGNUP_PENDING,
+            "heldAt": now,
+            "subgroupId": "",
+            "lastError": "",
+        },
+    )
+    return {"status": SIGNUP_HELD, "message": HELD_SIGNUP_MESSAGE, "subgroupId": None}
+
+
+def _may_be_on_pen(status: str, subgroup_id: str) -> bool:
+    """A signup with a stored pen may still be on Zwift, whatever its status.
+
+    A failed unsignup or a half-failed pen move leaves status "failed" with the pen.
+    """
+    return bool(subgroup_id) or status == SIGNUP_REGISTERED
+
+
+def _leave_pen_before_hold(service_for, status: str, subgroup_id: str, public_id: str) -> str | None:
+    """Take a signup off its Zwift pen before holding it. Returns an error, or None when off.
+
+    ``service_for`` is called only when Zwift is needed.
+    """
+    if not _may_be_on_pen(status, subgroup_id):
+        return None
+    if not (subgroup_id and public_id):
+        return NO_PEN_TO_LEAVE_ERROR
+    code, payload = _batch_unregister(service_for(), subgroup_id, [public_id])
+    if code != 200:
+        return _extract_zwift_message(payload) or f"Zwift unregister failed ({code})"
+    return None
+
+
+def _rider_signup_docs(zwift_id: str) -> list[Any]:
+    docs = db.collection_group("signups").where("zwiftId", "==", str(zwift_id)).stream()
+    return [d for d in docs if str((d.to_dict() or {}).get("zwiftId") or d.id) == str(zwift_id)]
+
+
+def hold_rider_signups(
+    zwift_id: str,
+    *,
+    race_ids: set[str] | None = None,
+    zwift_service: Any | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Take a restricted rider off the Zwift pens of races that have not started.
+
+    Signups stay on the site with status "held" so they can be restored later.
+    A signup whose Zwift unregister fails keeps its status and records the error.
+    """
+    summary: dict[str, Any] = {"held": [], "failed": [], "kept": []}
+    if not db or not str(zwift_id or "").strip():
+        return summary
+    service = zwift_service
+    user_doc = db.collection("users").document(str(zwift_id)).get()
+    profile_public_id = _zwift_user_id(user_doc.to_dict() or {}) if getattr(user_doc, "exists", False) else ""
+    for doc in _rider_signup_docs(zwift_id):
+        data = doc.to_dict() or {}
+        status = str(data.get("status") or "")
+        race_id = _signup_race_id(doc, data)
+        if not race_id or (race_ids is not None and race_id not in race_ids):
+            continue
+        if status not in OPEN_SIGNUP_STATUSES:
+            continue
+        race_doc = db.collection("races").document(race_id).get()
+        if not getattr(race_doc, "exists", False):
+            continue
+        race_data = race_doc.to_dict() or {}
+        entry = {"raceId": race_id, "raceName": str(race_data.get("name") or race_id)}
+        if is_race_past(race_data, now):
+            summary["kept"].append({**entry, "reason": "started"})
+            continue
+
+        subgroup_id = str(data.get("subgroupId") or "").strip()
+        public_id = str(data.get("zwiftUserId") or profile_public_id or "").strip()
+
+        def service_for():
+            nonlocal service
+            if service is None:
+                service = get_zwift_service()
+            return service
+
+        err = _leave_pen_before_hold(service_for, status, subgroup_id, public_id)
+        if err:
+            # Never mark held while the rider may still be on a pen; retried next time.
+            _write_signup(race_id, str(zwift_id), {"lastError": err})
+            summary["failed"].append({**entry, "reason": err})
+            continue
+
+        _write_signup(
+            race_id,
+            str(zwift_id),
+            {
+                "status": SIGNUP_HELD,
+                "heldFromStatus": status,
+                "heldAt": _iso_now(),
+                "subgroupId": "",
+                "lastError": "",
+            },
+        )
+        summary["held"].append({**entry, "fromStatus": status})
+    return summary
+
+
+def release_rider_signups(
+    zwift_id: str,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Put a rider's held signups back on Zwift for races that have not started.
+
+    Held signups become pending and each affected race is synced, which picks
+    the pen from the rider's current division. Races without a Zwift event yet
+    leave the signup pending until the event is attached.
+    """
+    summary: dict[str, Any] = {"released": [], "failed": [], "kept": []}
+    if not db or not str(zwift_id or "").strip():
+        return summary
+    races: list[tuple[str, str, dict[str, Any]]] = []
+    for doc in _rider_signup_docs(zwift_id):
+        data = doc.to_dict() or {}
+        if str(data.get("status") or "") != SIGNUP_HELD:
+            continue
+        race_id = _signup_race_id(doc, data)
+        if not race_id:
+            continue
+        race_doc = db.collection("races").document(race_id).get()
+        if not getattr(race_doc, "exists", False):
+            continue
+        race_data = race_doc.to_dict() or {}
+        race_name = str(race_data.get("name") or race_id)
+        if is_race_past(race_data, now):
+            summary["kept"].append({"raceId": race_id, "raceName": race_name, "reason": "started"})
+            continue
+        _write_signup(race_id, str(zwift_id), {"status": SIGNUP_PENDING, "lastError": "", "releasedAt": _iso_now()})
+        races.append((race_id, race_name, race_data))
+
+    for race_id, race_name, race_data in races:
+        entry = {"raceId": race_id, "raceName": race_name}
+        try:
+            if race_has_event_id(race_data):
+                sync_race_signups(race_id, include_reroutes=False)
+        except SignupError as exc:
+            summary["failed"].append({**entry, "reason": exc.message})
+            continue
+        except Exception as exc:
+            logger.warning("Release sync failed race=%s rider=%s: %s", race_id, zwift_id, exc)
+            summary["failed"].append({**entry, "reason": str(exc)})
+            continue
+        doc = _signups_col(race_id).document(str(zwift_id)).get()
+        data = doc.to_dict() if getattr(doc, "exists", False) else {}
+        status = str((data or {}).get("status") or "")
+        if status == SIGNUP_FAILED:
+            summary["failed"].append({**entry, "reason": str((data or {}).get("lastError") or "")})
+        else:
+            summary["released"].append({**entry, "status": status})
+    return summary
 
 
 def unsignup_rider(race_id: str, user_doc_id: str, user_data: dict[str, Any]) -> dict[str, Any]:
@@ -500,11 +733,15 @@ def unsignup_rider(race_id: str, user_doc_id: str, user_data: dict[str, Any]) ->
         return {"message": "Not signed up", "status": "absent"}
 
     data = signup_doc.to_dict() or {}
-    status = str(data.get("status") or "")
     subgroup_id = str(data.get("subgroupId") or "").strip()
     zwift_user_id = str(data.get("zwiftUserId") or _zwift_user_id(user_data) or "").strip()
 
-    if status == SIGNUP_REGISTERED and subgroup_id and zwift_user_id:
+    # Any signup with a stored pen may still be on Zwift (e.g. "failed" after an
+    # earlier refused unsignup). Leave it first; never drop the roster row while on a pen.
+    if subgroup_id:
+        if not zwift_user_id:
+            signup_ref.set({"lastError": NO_PEN_TO_LEAVE_ERROR}, merge=True)
+            raise SignupError(NO_PEN_TO_LEAVE_ERROR, 409)
         zwift_service = get_zwift_service()
         status_code, payload = _batch_unregister(zwift_service, subgroup_id, [zwift_user_id])
         if status_code != 200:
@@ -526,6 +763,9 @@ def list_race_signups(race_id: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for doc in _signups_col(race_id).stream():
         data = doc.to_dict() or {}
+        if str(data.get("status") or "") == SIGNUP_HELD:
+            # Held riders are not racing; keep why private to admins.
+            continue
         out.append(
             {
                 "zwiftId": str(data.get("zwiftId") or doc.id),
@@ -693,6 +933,20 @@ def sync_race_signups(race_id: str, *, include_reroutes: bool = True) -> dict[st
         # Without the rider's profile the stored division is reused as is, so it keeps the
         # rating it was taken under; only a freshly computed division gets the race's rating.
         division_rating = signup_division_rating(race_data) if user_data else data.get("divisionRating")
+
+        if status == SIGNUP_HELD:
+            skipped += 1
+            continue
+
+        if is_race_restricted(user_data):
+            # Safety net: a restricted rider never goes onto a Zwift pen. Same rules as
+            # restricting them: started races are left alone, held only once off Zwift.
+            held = hold_rider_signups(zwift_id, race_ids={str(race_id)}, zwift_service=zwift_service)
+            for row in held.get("failed") or []:
+                failed += 1
+                errors.append(f"{zwift_id}: {row.get('reason')}")
+            skipped += len(held.get("held") or []) + len(held.get("kept") or [])
+            continue
 
         if status == SIGNUP_REGISTERED and not include_reroutes:
             skipped += 1
@@ -887,16 +1141,6 @@ def maybe_sync_after_race_save(race_id: str, race_data: dict[str, Any]) -> dict[
         return {"registered": 0, "failed": 0, "skipped": 0, "moved": 0, "errors": [str(e)]}
 
 
-def _race_id_from_signup(doc: Any, data: dict[str, Any]) -> str:
-    race_id = str(data.get("raceId") or "").strip()
-    if race_id:
-        return race_id
-    try:
-        return str(doc.reference.parent.parent.id)
-    except Exception:
-        return ""
-
-
 def _join_race_names(rows: list[dict[str, Any]]) -> str:
     names = [str(row.get("raceName") or "løbet") for row in rows]
     if len(names) <= 1:
@@ -1022,6 +1266,23 @@ def _reroute_signup(
     summary["moved"].append({**entry, "penChanged": pen_changed, "subgroupId": target_sg or current_sg})
 
 
+def _hold_instead_of_reroute(
+    zwift_id: str,
+    summary: dict[str, list[dict[str, Any]]],
+    *,
+    race_ids: set[str] | None = None,
+    service: Any | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """A restricted rider is never moved onto a pen: retry taking them off instead.
+
+    Covers signups still "registered" because an earlier Zwift unregister failed.
+    """
+    held = hold_rider_signups(zwift_id, race_ids=race_ids, zwift_service=service, now=now)
+    summary["failed"].extend(held.get("failed") or [])
+    return summary
+
+
 def reroute_open_signups(
     zwift_id: str,
     category: str,
@@ -1046,6 +1307,10 @@ def reroute_open_signups(
             logger.warning("Zwift unavailable for pen reroute: %s", exc)
             service = None
 
+    user_doc = db.collection("users").document(str(zwift_id)).get()
+    if getattr(user_doc, "exists", False) and is_race_restricted(user_doc.to_dict() or {}):
+        return _hold_instead_of_reroute(str(zwift_id), summary, service=service, now=now)
+
     try:
         docs = list(db.collection_group("signups").where("zwiftId", "==", str(zwift_id)).stream())
     except Exception as exc:
@@ -1058,9 +1323,9 @@ def reroute_open_signups(
         if str(data.get("zwiftId") or doc.id) != str(zwift_id):
             continue
         status = str(data.get("status") or "")
-        if status not in {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}:
+        if status not in OPEN_SIGNUP_STATUSES:
             continue
-        race_id = _race_id_from_signup(doc, data)
+        race_id = _signup_race_id(doc, data)
         if not race_id:
             continue
         race_doc = db.collection("races").document(race_id).get()
@@ -1112,6 +1377,10 @@ def reroute_special_signups(
             logger.warning("Zwift unavailable for special reroute: %s", exc)
             service = None
 
+    if is_race_restricted(user_data):
+        race_ids = {str(r.get("id") or "") for r in event_races(db, event_id)}
+        return _hold_instead_of_reroute(str(zwift_id), summary, race_ids=race_ids, service=service, now=now)
+
     for race in event_races(db, event_id):
         race_id = str(race.get("id") or "")
         if not race_uses_velo2(race):
@@ -1121,7 +1390,7 @@ def reroute_special_signups(
             continue
         data = doc.to_dict() or {}
         status = str(data.get("status") or "")
-        if status not in {SIGNUP_PENDING, SIGNUP_REGISTERED, SIGNUP_FAILED}:
+        if status not in OPEN_SIGNUP_STATUSES:
             continue
         category = signup_category(race, user_data)
         if not category:
