@@ -28,8 +28,12 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
                         <WeightVerificationModal />
                         <AppBadgeSync />
                         <DiscordButton />
-                        <Navbar />
-                        <RiderNoticesBanner />
+                        {/* One sticky header, so notices stay under the navbar while scrolling
+                            and pages that tuck up under the navbar (-mt-*) don't cover them. */}
+                        <div className="sticky top-0 z-40">
+                            <Navbar />
+                            <RiderNoticesBanner />
+                        </div>
                         <main className="min-h-screen">
                             {children}
                         </main>

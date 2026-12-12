@@ -77,6 +77,16 @@ function CheckIcon({ size }: { size: number }) {
     );
 }
 
+function WarningIcon({ size }: { size: number }) {
+    return (
+        <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+    );
+}
+
 function getUserEventConfig(race: Race, userCategory?: string | null): EventCategoryConfig | null {
     if (!race.eventConfiguration || race.eventConfiguration.length === 0) return null;
     if (!userCategory) return null;
@@ -584,7 +594,49 @@ export default function RaceCard({
                         )}
                         {isRegistered && !isPast ? (
                             <div className="flex flex-col gap-1">
-                                {isSignedUp ? (
+                                {isSignedUp && (isHeld || stuckOnZwift) ? (
+                                    <>
+                                        {/* Restricted: signup is kept, but make it plain they can't race. */}
+                                        <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3">
+                                            <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200" role="status">
+                                                <span className="mt-0.5 shrink-0"><WarningIcon size={18} /></span>
+                                                <div>
+                                                    <p className="font-bold">
+                                                        Tilmeldt, men du kan ikke køre
+                                                        {categoryHint && (
+                                                            <span className="font-medium text-amber-800/80 dark:text-amber-300/80">
+                                                                {' · '}{categoryHint}
+                                                            </span>
+                                                        )}
+                                                    </p>
+                                                    <p className="text-sm mt-0.5">
+                                                        {isHeld
+                                                            ? 'Du er ikke på Zwift-starten, så længe du er udelukket fra løb. Kontakt admin.'
+                                                            : RESTRICTED_STILL_ON_ZWIFT_MESSAGE}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowUnsignupConfirm(true)}
+                                                disabled={signupState === 'loading'}
+                                                className="shrink-0 text-xs font-semibold underline underline-offset-2 transition disabled:opacity-60 text-amber-900/70 dark:text-amber-200/70 hover:text-red-700 dark:hover:text-red-400"
+                                            >
+                                                {signupState === 'loading' ? 'Afmelder...' : 'Afmeld'}
+                                            </button>
+                                        </div>
+                                        <p className="text-xs text-center text-muted-foreground">
+                                            Se tilmeldte under{' '}
+                                            <Link
+                                                href={`/participants?race=${encodeURIComponent(race.id)}`}
+                                                className="text-primary underline hover:no-underline"
+                                            >
+                                                Deltagere
+                                            </Link>
+                                            .
+                                        </p>
+                                    </>
+                                ) : isSignedUp ? (
                                     <>
                                         <div className="flex items-center justify-between gap-3 rounded-lg border border-green-500/40 bg-green-50 dark:bg-green-950/30 px-4 py-3">
                                             <span
@@ -611,11 +663,7 @@ export default function RaceCard({
                                             </button>
                                         </div>
                                         <p className="text-xs text-center text-muted-foreground">
-                                            {isHeld
-                                                ? 'Din tilmelding er gemt, men du er ikke på Zwift-starten, så længe du er udelukket fra løb. Kontakt admin. '
-                                                : stuckOnZwift
-                                                ? `${RESTRICTED_STILL_ON_ZWIFT_MESSAGE} `
-                                                : persistedStatus === 'pending' && !racePassHref
+                                            {persistedStatus === 'pending' && !racePassHref
                                                 ? 'Du tilmeldes automatisk på Zwift når løbspas er klar. '
                                                 : persistedStatus === 'registered'
                                                 ? 'Du er tilmeldt på Zwift. '
