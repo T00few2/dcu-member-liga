@@ -406,7 +406,11 @@
       "publishedAt": "2026-05-01T08:00:00+00:00",
       "createdAt": "2026-04-30T18:00:00+00:00",
       "updatedAt": "2026-05-01T08:00:00+00:00",
-      "commentCount": 0
+      "commentCount": 0,
+      "reactionCounts": {
+        "like": 3,
+        "fire": 1
+      }
     }
   ],
   "races": [

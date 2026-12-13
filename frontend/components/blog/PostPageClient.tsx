@@ -8,6 +8,7 @@ import { Post } from '@/types/posts';
 import { useUnreadNews } from '@/hooks/useUnreadNews';
 import PostHeader from './PostHeader';
 import PostComments from './PostComments';
+import PostReactions from './PostReactions';
 
 const PostBody = dynamic(() => import('@/components/blog/PostBody'), { ssr: false });
 
@@ -61,6 +62,8 @@ export default function PostPageClient({ slug }: { slug: string }) {
             <div className="mb-12">
                 <PostBody content={post.body} />
             </div>
+
+            <PostReactions postId={post.id} initialCounts={post.reactionCounts} />
 
             <PostComments postId={post.id} />
         </div>

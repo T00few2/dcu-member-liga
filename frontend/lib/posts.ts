@@ -19,6 +19,7 @@ import { db, auth } from './firebase';
 import { Post, Comment } from '@/types/posts';
 import { API_URL } from './api';
 import { parseCoverPercent } from './coverPosition';
+import { parseReactionCounts, parseMyReactions, type ReactionKey, type ReactionCounts } from './postReactions';
 
 function tsToString(ts: unknown): string {
     if (ts instanceof Timestamp) return ts.toDate().toISOString();
@@ -44,6 +45,7 @@ function normalizePost(id: string, data: Record<string, unknown>): Post {
         createdAt: tsToString(data.createdAt),
         updatedAt: tsToString(data.updatedAt),
         commentCount: Number(data.commentCount ?? 0),
+        reactionCounts: parseReactionCounts(data.reactionCounts),
     };
 }
 
@@ -191,6 +193,38 @@ export async function deleteComment(postId: string, commentId: string): Promise<
     batch.delete(doc(db, 'posts', postId, 'comments', commentId));
     batch.update(doc(db, 'posts', postId), { commentCount: increment(-1) });
     await batch.commit();
+}
+
+/** The signed-in user's reactions on a post. Empty when signed out or when they have none. */
+export async function getMyReactions(postId: string): Promise<ReactionKey[]> {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return [];
+    const snap = await getDoc(doc(db, 'posts', postId, 'reactions', uid));
+    return snap.exists() ? parseMyReactions(snap.data().reactions) : [];
+}
+
+/** Add a reaction, or take it back when the user already gave it. Returns the saved state. */
+export async function togglePostReaction(postId: string, reaction: ReactionKey): Promise<{ myReactions: ReactionKey[]; reactionCounts: ReactionCounts }> {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error('Not authenticated');
+    const idToken = await currentUser.getIdToken();
+    const res = await fetch(`${API_URL}/posts/${postId}/reactions`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ reaction }),
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || 'Failed to save reaction');
+    }
+    const data = await res.json();
+    return {
+        myReactions: parseMyReactions(data.myReactions),
+        reactionCounts: parseReactionCounts(data.reactionCounts),
+    };
 }
 
 export function generateSlug(title: string): string {

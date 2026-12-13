@@ -47,9 +47,11 @@ describe('postFromFields', () => {
             tags: [],
             authorZwiftId: null,
             commentCount: 0,
+            reactionCounts: {},
             publishedAt: '2026-10-15T20:13:29.986Z',
             body: { type: 'doc', content: [] },
         });
         expect(postFromFields('p2', { status: 'draft' }).status).toBe('draft');
+        expect(postFromFields('p3', { reactionCounts: { like: 2, bogus: 4 } }).reactionCounts).toEqual({ like: 2 });
     });
 });

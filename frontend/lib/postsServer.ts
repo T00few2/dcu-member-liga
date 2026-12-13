@@ -9,6 +9,7 @@
 import { cache } from 'react';
 import type { Post } from '@/types/posts';
 import { parseCoverPercent } from './coverPosition';
+import { parseReactionCounts } from './postReactions';
 
 const PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
 const TIMEOUT_MS = 8000;
@@ -66,6 +67,7 @@ export function postFromFields(id: string, data: Record<string, unknown>): Post 
         createdAt: isoOrNull(data.createdAt) ?? new Date().toISOString(),
         updatedAt: isoOrNull(data.updatedAt) ?? new Date().toISOString(),
         commentCount: Number(data.commentCount ?? 0),
+        reactionCounts: parseReactionCounts(data.reactionCounts),
     };
 }
 

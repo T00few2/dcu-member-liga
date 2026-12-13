@@ -93,7 +93,7 @@
     },
     "posts": {
       "type": "array",
-      "description": "Nyheder blog posts. Comments live at posts/{postId}/comments.",
+      "description": "Nyheder blog posts. Comments live at posts/{postId}/comments; emoji reactions at posts/{postId}/reactions/{uid}.",
       "items": {
         "$ref": "#/$defs/postDoc"
       }
@@ -1078,7 +1078,7 @@
     "postDoc": {
       "type": "object",
       "additionalProperties": true,
-      "description": "Nyheder post at posts/{postId}. Comments are posts/{postId}/comments.",
+      "description": "Nyheder post at posts/{postId}. Comments are posts/{postId}/comments. Reactions are posts/{postId}/reactions/{uid}: { uid, reactions: [key], updatedAt }, written only by the backend; a user may read their own.",
       "properties": {
         "_id": {
           "type": "string"
@@ -1150,6 +1150,19 @@
         },
         "commentCount": {
           "type": "integer"
+        },
+        "reactionCounts": {
+          "type": "object",
+          "description": "Emoji reaction totals, kept by POST /posts/{postId}/reactions. Keys: like, love, fire, clap, laugh, wow. Keys with no reactions are omitted; the field is missing on posts nobody reacted to.",
+          "additionalProperties": false,
+          "properties": {
+            "like": { "type": "integer" },
+            "love": { "type": "integer" },
+            "fire": { "type": "integer" },
+            "clap": { "type": "integer" },
+            "laugh": { "type": "integer" },
+            "wow": { "type": "integer" }
+          }
         }
       }
     },
