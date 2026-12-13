@@ -29,6 +29,12 @@ service cloud.firestore {
         allow delete: if request.auth.token.admin == true
                       || request.auth.uid == resource.data.uid;
       }
+
+      // Written only by the backend (POST /posts/{postId}/reactions); a user may read their own.
+      match /reactions/{uid} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
     }
   }
 }

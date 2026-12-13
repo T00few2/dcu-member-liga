@@ -7,6 +7,7 @@ from firebase_admin import firestore
 
 from authz import AuthzError, verify_user_token
 from extensions import db
+from services.post_reactions import ReactionError, toggle_reaction
 from services.user_service import UserService
 
 logger = logging.getLogger(__name__)
@@ -62,3 +63,33 @@ def create_comment(post_id: str):
     batch.commit()
 
     return jsonify({"id": comment_ref.id}), 201
+
+
+@posts_bp.route("/posts/<post_id>/reactions", methods=["POST", "OPTIONS"])
+def react_to_post(post_id: str):
+    """Add a reaction to a published post, or take it back when the user already gave it."""
+    if request.method == "OPTIONS":
+        return "", 204
+
+    try:
+        decoded_token = verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({"message": e.message}), e.status_code
+
+    if not db:
+        return jsonify({"message": "Database not available"}), 500
+
+    data = request.get_json(silent=True) or {}
+    key = data.get("reaction")
+    if not isinstance(key, str) or not key:
+        return jsonify({"message": "reaction is required"}), 400
+
+    try:
+        mine, counts = toggle_reaction(db, post_id, decoded_token["uid"], key)
+    except ReactionError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception:
+        logger.exception("Reacting to post %s failed", post_id)
+        return jsonify({"message": "Could not save reaction"}), 500
+
+    return jsonify({"myReactions": mine, "reactionCounts": counts}), 200

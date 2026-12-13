@@ -4,6 +4,7 @@ import { loadPublishedPostBySlug, loadPublishedPosts } from '@/lib/postsServer';
 import { postExcerpt, renderPostHtml } from '@/lib/postHtml';
 import PostHeader from '@/components/blog/PostHeader';
 import PostComments from '@/components/blog/PostComments';
+import PostReactions from '@/components/blog/PostReactions';
 import PostPageClient from '@/components/blog/PostPageClient';
 import MarkNewsRead from '@/components/blog/MarkNewsRead';
 
@@ -58,6 +59,8 @@ export default async function PostPage({ params }: Props) {
             <div className="mb-12">
                 <div className="blog-content" dangerouslySetInnerHTML={{ __html: renderPostHtml(post.body) }} />
             </div>
+
+            <PostReactions postId={post.id} initialCounts={post.reactionCounts} />
 
             <PostComments postId={post.id} />
         </div>

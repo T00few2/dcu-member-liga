@@ -1,4 +1,5 @@
 import { JSONContent } from '@tiptap/react';
+import type { ReactionCounts } from '@/lib/postReactions';
 
 export interface Post {
     id: string;
@@ -20,6 +21,8 @@ export interface Post {
     createdAt: string;
     updatedAt: string;
     commentCount: number;
+    /** Emoji reaction totals; keys nobody used are left out. */
+    reactionCounts: ReactionCounts;
 }
 
 export interface Comment {
