@@ -139,6 +139,63 @@ def test_approved_text_is_offered_until_posted_or_started(db):
     assert e.value.status_code == 409
 
 
+class AdjustClaude(FakeClaude):
+    def with_options(self, **_kw):
+        return self
+
+
+def _adjust(db, claude, wish="Kortere", **kw):
+    return ra.adjust(db, "2026-12-16", wish, adjusted_by="discord:A", now=MORNING,
+                     client_factory=lambda: claude, **kw)
+
+
+def test_adjust_rewrites_the_draft_without_posting(db):
+    _items(db)
+    claude = AdjustClaude([_reply("Kort opslag uden omtale")])
+    out = _adjust(db, claude, "Kortere, og fjern omtalen", text="Det viste opslag")
+    assert out["draft"] == "Kort opslag uden omtale"  # the admin's wish wins: no mention is put back
+    sent = claude.calls[0]["messages"][0]["content"]
+    assert "fjern omtalen" in sent and "Det viste opslag" in sent and "Stay Puft Pursuit" in sent
+    assert "hush" not in sent
+    doc = db.store["race_announcements/2026-12-16"]
+    assert (doc["status"], doc["draft"]) == ("pending", "Kort opslag uden omtale")
+    _adjust(db, AdjustClaude([_reply("Igen")]))
+    assert ra.decide(db, "2026-12-16", "approve", decided_by="a", now=MORNING)["finalText"] == "Igen"
+    with pytest.raises(ra.AnnouncementError) as e:
+        _adjust(db, AdjustClaude([_reply("For sent")]))
+    assert e.value.status_code == 409
+
+
+@pytest.mark.parametrize("claude,status", [
+    (None, 502), (AdjustClaude([]), 502), (AdjustClaude([_reply("")]), 502), (AdjustClaude([_reply("x" * 2001)]), 422)])
+def test_a_failed_adjustment_keeps_the_draft(db, claude, status):
+    before = _items(db)[0]["announcement"]["draft"]
+    with pytest.raises(ra.AnnouncementError) as e:
+        _adjust(db, claude)
+    assert e.value.status_code == status
+    assert db.store["race_announcements/2026-12-16"]["draft"] == before
+
+
+def test_a_decision_made_while_claude_writes_wins(db):
+    _items(db)
+
+    class Slow(AdjustClaude):
+        def create(self, **kw):
+            ra.decide(db, "2026-12-16", "reject", decided_by="b", now=MORNING)
+            return super().create(**kw)
+
+    with pytest.raises(ra.AnnouncementError):
+        _adjust(db, Slow([_reply("Ny")]))
+    assert db.store["race_announcements/2026-12-16"]["status"] == "rejected"
+
+
+def test_approve_posts_the_text_the_admin_saw(db):
+    _items(db)
+    _adjust(db, AdjustClaude([_reply("Ændret af en anden")]))
+    out = ra.decide(db, "2026-12-16", "approve", decided_by="a", text="Det viste", now=MORNING)
+    assert (out["status"], out["finalText"]) == ("approved", "Det viste")
+
+
 def test_the_public_post_is_claimed_once(db):
     _items(db)
     with pytest.raises(ra.AnnouncementError):
@@ -182,6 +239,10 @@ def test_bot_api_round_trip(client):  # noqa: F811
     url = f"/bot/announcements/{day}/decision"
     assert kinds() == ["announcement_draft"] and ack("announcement_draft") == 200 and kinds() == []
     assert http.post(url, json={"action": "approve"}).status_code == 403
+    adjust = f"/bot/announcements/{day}/adjust"
+    assert http.post(adjust, json={"instruction": "x"}).status_code == 403
+    assert http.post(adjust, headers=H, json={"instruction": " "}).status_code == 400
+    assert http.post(adjust, headers=H, json={"instruction": "x"}).status_code == 502  # no Claude here
     res = http.post(url, headers=H, json={"action": "approve", "discordUser": "A"})
     assert res.get_json()["announcement"]["finalText"] == "Hej"
     claim = f"/bot/announcements/{day}/claim"

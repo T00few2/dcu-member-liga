@@ -7,6 +7,7 @@
 - `POST /bot/ack`: mark an item as posted / delivered so it is never sent twice.
 - `POST /bot/proposals/<id>/decision`, `POST /bot/replies/<id>/decision`: admin buttons.
 - `POST /bot/announcements/<id>/decision`: approve / edit / reject the race-day post.
+- `POST /bot/announcements/<id>/adjust`: Claude rewrites the draft as an admin asks; nothing is posted.
 - `POST /bot/announcements/<id>/claim`, `.../release`: take the public post once, before sending it.
 - `POST /bot/unanswered/<id>/resolve`: an admin marks an unanswered question as solved.
 - `POST /bot/admin/ask`: an admin talks with the division agent in the admin channel
@@ -301,6 +302,26 @@ def bot_announcement_decision(item_id: str):
         return jsonify({"message": e.message}), e.status_code
     except Exception as e:
         logger.error("bot_announcement_decision error: %s", e)
+        return jsonify({"message": "Something went wrong"}), 500
+
+
+@integration_bp.route("/bot/announcements/<item_id>/adjust", methods=["POST"])
+def bot_announcement_adjust(item_id: str):
+    """The bot checks the admin role before calling this."""
+    err = _bot()
+    if err:
+        return err
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+    body = request.get_json(silent=True) or {}
+    try:
+        item = race_announcements.adjust(db, item_id, str(body.get("instruction") or ""), adjusted_by=_who(body),
+                                         text=body.get("text") if isinstance(body.get("text"), str) else None)
+        return jsonify({"announcement": {k: item.get(k) for k in ("id", "title", "draft")}}), 200
+    except race_announcements.AnnouncementError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception as e:
+        logger.error("bot_announcement_adjust error: %s", e)
         return jsonify({"message": "Something went wrong"}), 500
 
 

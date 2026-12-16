@@ -307,6 +307,8 @@
           "status": { "type": "string", "enum": ["drafting", "pending", "approved", "edited", "rejected"], "description": "drafting is a short claim while the text is written" },
           "draft": { "type": "string" },
           "finalText": { "type": "string", "description": "The approved text (at most 2000 characters)" },
+          "adjustedBy": { "type": "string", "description": "Who last had Claude rewrite the draft (Adjust)" },
+          "lastInstruction": { "type": "string", "description": "What that admin asked for" },
           "model": { "type": ["string", "null"], "description": "Null when the plain template was used" },
           "usage": { "type": ["object", "null"], "additionalProperties": true },
           "createdAt": { "type": "string", "format": "date-time" },

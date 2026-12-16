@@ -92,7 +92,8 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
 - **Race-day post**: on a race day the backend drafts a Danish post about the day's race(s) (start time, route,
   distance, laps, segments, sign-ups; worded by Claude from the race data, or a plain template without Claude).
   It appears in **#division-admin** from 09:00 Copenhagen time (three hours before the start for a morning race)
-  with **Approve / Edit / Reject**. Approve posts it in the announcement channel; Edit posts your text as soon as
+  with **Approve / Adjust / Edit / Reject**. Adjust asks what to change ("kortere, og nævn at det er sidste løb før
+  jul"): Claude rewrites the draft on the same post and nothing is posted; repeat as often as needed. Approve posts it in the announcement channel; Edit posts your text as soon as
   you submit it. After the start nothing is posted. There is one draft per day, and a rejected one is not
   redrafted. The post has `@everyone` in one of its sentences and pings the whole server; remove it with Edit
   to post without a ping. It is sent at most once: if the bot can't confirm that it went out (for example a restart
@@ -115,5 +116,5 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
    "flyt <rider> til <division>" → a move card in the thread → Approve (or Reject) → the card shows the decision.
 7. Ask something the site does not cover (for example "Må jeg køre på mountainbike?") → it shows up in
    #division-admin and under *Unanswered questions*; press **Løst / Solved**.
-8. On a race day after 09:00: the race-day post appears in #division-admin → Approve or Edit → it is posted once in
+8. On a race day after 09:00: the race-day post appears in #division-admin → Adjust (the draft changes) → Approve or Edit → it is posted once in
    the announcement channel.

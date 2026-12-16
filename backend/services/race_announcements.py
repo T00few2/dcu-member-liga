@@ -55,6 +55,17 @@ Zwift-liga. Du får fakta om dagens løb som JSON og svarer kun med selve opslag
   @everyone"). Opslaget må ikke begynde med @everyone, og det må ikke stå alene på en linje. Brug ingen andre
   omtaler."""
 
+ADJUST_PROMPT = SYSTEM_PROMPT + """
+
+Opslaget er allerede skrevet, og en admin vil have det ændret. Du får fakta, det nuværende opslag og adminens
+ønske. Svar kun med hele det ændrede opslag.
+- Ret det, adminen beder om, og lad resten stå så uændret som muligt.
+- Adminens ønske går forud for reglerne ovenfor, også om længde og @everyone. Oplysninger, som adminen selv
+  giver, må bruges, men opfind ikke andet."""
+# The bot waits two minutes for an answer, so a rewrite must be done (or given up) before that.
+ADJUST_TIMEOUT = 50
+MAX_INSTRUCTION = 1000
+
 
 class AnnouncementError(Exception):
     def __init__(self, message: str, status_code: int = 400):
@@ -250,18 +261,24 @@ def _place_mention(text: str) -> str:
     return f"{text}\n\nVi ses på startstregen, {MENTION}!"
 
 
+def _ask_claude(client: Any, model: str, system: str, payload: dict) -> tuple[str, dict]:
+    res = client.messages.create(
+        model=model, max_tokens=MAX_TOKENS, system=system,
+        messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}])
+    text = "\n".join(b.text for b in res.content if getattr(b, "type", None) == "text").strip()
+    if res.stop_reason != "end_turn" or not text:
+        raise ValueError(f"no usable text (stop_reason={res.stop_reason})")
+    return text, {"inputTokens": int(getattr(res.usage, "input_tokens", 0) or 0),
+                  "outputTokens": int(getattr(res.usage, "output_tokens", 0) or 0)}
+
+
 def write_text(facts: dict, *, model: str, client: Any) -> tuple[str, str | None, dict | None]:
     """`(text, model, usage)`; falls back to the template on any failure."""
     fallback = template(facts)[:MAX_TEXT]
     if client is None:
         return fallback, None, None
     try:
-        res = client.messages.create(
-            model=model, max_tokens=MAX_TOKENS, system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": json.dumps(facts, ensure_ascii=False)}])
-        text = "\n".join(b.text for b in res.content if getattr(b, "type", None) == "text").strip()
-        if res.stop_reason != "end_turn" or not text:
-            raise ValueError(f"no usable text (stop_reason={res.stop_reason})")
+        text, usage = _ask_claude(client, model, SYSTEM_PROMPT, facts)
         text = _place_mention(text)
         if facts["link"] not in text:
             text += f"\n\n{facts['link']}"
@@ -270,8 +287,6 @@ def write_text(facts: dict, *, model: str, client: Any) -> tuple[str, str | None
     except Exception as exc:
         logger.warning("race announcement: Claude failed, using the template: %s", exc)
         return fallback, None, None
-    usage = {"inputTokens": int(getattr(res.usage, "input_tokens", 0) or 0),
-             "outputTokens": int(getattr(res.usage, "output_tokens", 0) or 0)}
     return text, model, usage
 
 
@@ -381,17 +396,58 @@ def _started(doc: dict, now: datetime) -> bool:
     return last is not None and last <= now
 
 
-def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | None = None,
-           now: datetime | None = None) -> dict:
-    """approve | edit (with `text`) | reject."""
-    t = now or _now()
-    ref = db.collection(COLLECTION).document(str(item_id))
+def _pending_doc(ref: Any) -> dict:
     snap = ref.get()
     if not getattr(snap, "exists", False):
         raise AnnouncementError("Not found", 404)
     doc = snap.to_dict() or {}
     if doc.get("status") != "pending":
         raise AnnouncementError("This announcement has already been handled", 409)
+    return doc
+
+
+def adjust(db: Any, item_id: str, instruction: str, *, adjusted_by: str, text: str | None = None,
+           now: datetime | None = None, client_factory: Callable[[], Any] | None = None) -> dict:
+    """Claude rewrites the draft (`text`: as the admin saw it) as instructed. It stays a draft; on
+    any failure the current draft is kept."""
+    t = now or _now()
+    ref = db.collection(COLLECTION).document(str(item_id))
+    doc = _pending_doc(ref)
+    if _started(doc, t):
+        raise AnnouncementError("The race has already started", 409)
+    wish = (instruction or "").strip()
+    if not wish:
+        raise AnnouncementError("Write what should be changed")
+    if len(wish) > MAX_INSTRUCTION:
+        raise AnnouncementError(f"The instruction can be at most {MAX_INSTRUCTION} characters")
+    day = date.fromisoformat(str(doc["id"]))
+    facts = collect_facts(db, day, [r for r in races_on(db, day) if r[0] in (doc.get("raceIds") or [])])
+    try:
+        client = (client_factory or assess_mod.client_from_env)()
+        if client is None:
+            raise ValueError("no Claude client")
+        model = ps.division_agent_settings(db)["chatModel"]
+        new, usage = _ask_claude(client.with_options(timeout=ADJUST_TIMEOUT, max_retries=1), model, ADJUST_PROMPT,
+                                 {"fakta": facts, "opslag": text or doc.get("draft"), "oenske": wish})
+    except Exception as exc:
+        logger.warning("race announcement: adjusting failed: %s", exc)
+        raise AnnouncementError("Claude could not rewrite the draft. It is unchanged: try again, or use Edit.", 502)
+    if len(new) > MAX_TEXT:
+        raise AnnouncementError(f"The rewritten text was too long (over {MAX_TEXT} characters). The draft is "
+                                "unchanged: ask for a shorter one.", 422)
+    _pending_doc(ref)  # decided while Claude was writing: leave it alone
+    update = {"draft": new, "model": model, "usage": usage, "adjustedBy": adjusted_by, "lastInstruction": wish}
+    ref.update(update)
+    return {**doc, **update}
+
+
+def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | None = None,
+           now: datetime | None = None) -> dict:
+    """approve | edit (with `text`) | reject. Approve takes the text the admin saw as `text`, so
+    what is posted is always what was on the screen, also if the draft was adjusted meanwhile."""
+    t = now or _now()
+    ref = db.collection(COLLECTION).document(str(item_id))
+    doc = _pending_doc(ref)
     if action not in ("approve", "edit", "reject"):
         raise AnnouncementError("action must be approve, edit or reject")
     update: dict = {"decidedBy": decided_by, "decidedAt": t.isoformat()}
@@ -400,7 +456,7 @@ def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | N
     else:
         if _started(doc, t):
             raise AnnouncementError("The race has already started, so nothing was posted", 409)
-        final = str((text if action == "edit" else doc.get("draft")) or "").strip()
+        final = str((text if action == "edit" else text or doc.get("draft")) or "").strip()
         if not final:
             raise AnnouncementError("Write the announcement text")
         if len(final) > MAX_TEXT:

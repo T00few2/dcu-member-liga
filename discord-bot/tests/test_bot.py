@@ -464,7 +464,7 @@ async def test_an_announcement_draft_goes_to_the_admin_channel_only():
     sent = admin_channel.send.await_args.kwargs
     assert sent["embed"].description == "Hej"
     ids = [c.custom_id for c in sent["view"].children]
-    assert ids == [f"dcu:ann:{a}:2026-12-16" for a in ("approve", "edit", "reject")]
+    assert ids == [f"dcu:ann:{a}:2026-12-16" for a in ("approve", "adjust", "edit", "reject")]
     assert all(admin.ActionButton.__discord_ui_compiled_template__.match(i) for i in ids)
     backend.ack.assert_awaited_once_with("announcement_draft", "2026-12-16", 12)
 
@@ -494,6 +494,37 @@ async def test_editing_starts_from_the_draft_and_posts_the_new_text():
     await modal.on_submit(interaction)
     backend.decide_announcement.assert_awaited_once_with("2026-12-16", "edit", "Admin", text="Ny tekst")
     assert channel.send.await_args.args == ("Ny tekst",)
+
+
+async def test_adjusting_updates_the_draft_and_posts_nothing():
+    bot, backend, channel, interaction = _announcing()
+    backend.adjust_announcement = AsyncMock(return_value={"id": "2026-12-16", "title": "Stage 7", "draft": "Kort"})
+    await admin.ActionButton("ann", "adjust", "2026-12-16").callback(interaction)
+    modal = interaction.response.send_modal.await_args.args[0]
+    modal.instruction._value = "Kortere"
+    await modal.on_submit(interaction)
+    backend.adjust_announcement.assert_awaited_once_with("2026-12-16", "Kortere", "Admin", "**Løb** i dag")
+    shown = interaction.edit_original_response.await_args.kwargs
+    assert shown["embed"].description == "Kort" and len(shown["view"].children) == 4  # still undecided
+    channel.send.assert_not_awaited()
+    backend.decide_announcement.assert_not_awaited()
+
+
+@pytest.mark.parametrize("error", [BackendError("It is unchanged", 502), asyncio.TimeoutError()])
+async def test_a_failed_adjustment_leaves_the_post_alone(error):
+    bot, backend, _, interaction = _announcing()
+    backend.adjust_announcement = AsyncMock(side_effect=error)
+    modal = admin.AnnouncementAdjustModal(bot, "2026-12-16", "Hej")
+    modal.instruction._value = "Kortere"
+    await modal.on_submit(interaction)
+    interaction.edit_original_response.assert_not_awaited()
+    assert "unchanged" in interaction.followup.send.await_args.args[0]
+
+
+async def test_approve_sends_the_text_on_the_screen():
+    bot, backend, _, interaction = _announcing()
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    backend.decide_announcement.assert_awaited_once_with("2026-12-16", "approve", "Admin", text="**Løb** i dag")
 
 
 async def test_rejecting_posts_nothing_and_non_admins_cannot_decide():

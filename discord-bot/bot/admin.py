@@ -27,6 +27,10 @@ PROPOSAL_ACTIONS = (("approve", "Approve", discord.ButtonStyle.success),
 DRAFT_ACTIONS = (("send", "Send", discord.ButtonStyle.success),
                  ("edit", "Edit", discord.ButtonStyle.primary),
                  ("reject", "Reject", discord.ButtonStyle.danger))
+ANNOUNCEMENT_ACTIONS = (("approve", "Approve", discord.ButtonStyle.success),
+                        ("adjust", "Adjust", discord.ButtonStyle.primary),
+                        ("edit", "Edit", discord.ButtonStyle.secondary),
+                        ("reject", "Reject", discord.ButtonStyle.danger))
 
 
 def is_admin(member: discord.abc.User, admin_role_id: int) -> bool:
@@ -59,7 +63,7 @@ def draft_view(draft_id: str) -> discord.ui.View:
 
 def announcement_view(item_id: str) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
-    for action, label, style in PROPOSAL_ACTIONS:  # the same Approve / Edit / Reject
+    for action, label, style in ANNOUNCEMENT_ACTIONS:
         view.add_item(ActionButton("ann", action, item_id, label=label, style=style))
     return view
 
@@ -175,6 +179,35 @@ async def decide_announcement(bot: "DcuBot", interaction: discord.Interaction, i
                                  "and send messages there.")
 
 
+class AnnouncementAdjustModal(discord.ui.Modal, title="Adjust the draft"):
+    """The admin says what to change; Claude rewrites the draft in place. Nothing is posted."""
+
+    def __init__(self, bot: "DcuBot", item_id: str, draft_text: str):
+        super().__init__()
+        self.bot, self.item_id, self.draft_text = bot, item_id, draft_text
+        self.instruction = discord.ui.TextInput(label="What should be changed?", max_length=1000,
+                                                placeholder="Kortere, og nævn at det er sidste løb før jul",
+                                                style=discord.TextStyle.paragraph)
+        self.add_item(self.instruction)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await interaction.followup.send("Rewriting… the draft is updated in a moment.", ephemeral=True)
+        try:
+            item = await self.bot.backend.adjust_announcement(self.item_id, self.instruction.value,
+                                                              who(interaction.user), self.draft_text)
+        except BackendError as e:
+            await _fail(interaction, e.message)
+            return
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("adjusting announcement %s failed: %s", self.item_id, e)
+            await _fail(interaction, "No answer from the backend. The draft is unchanged: try again, or use Edit.")
+            return
+        await interaction.edit_original_response(
+            embed=embeds.announcement_embed(item, self.bot.config.announcement_channel_id),
+            view=announcement_view(self.item_id))
+
+
 class AnnouncementEditModal(discord.ui.Modal, title="Edit and post"):
     def __init__(self, bot: "DcuBot", item_id: str, draft_text: str):
         super().__init__()
@@ -240,13 +273,15 @@ class ActionButton(discord.ui.DynamicItem[discord.ui.Button], template=TEMPLATE)
             await interaction.response.send_modal(
                 DraftEditModal(bot, self.item_id, _embed_description(interaction.message)))
             return
-        if self.kind == "ann" and self.action == "edit":
-            await interaction.response.send_modal(
-                AnnouncementEditModal(bot, self.item_id, _embed_description(interaction.message)))
+        if self.kind == "ann" and self.action in ("edit", "adjust"):
+            modal = AnnouncementEditModal if self.action == "edit" else AnnouncementAdjustModal
+            await interaction.response.send_modal(modal(bot, self.item_id, _embed_description(interaction.message)))
             return
         await interaction.response.defer()
         if self.kind == "ann":
-            await decide_announcement(bot, interaction, self.item_id, self.action)
+            # Approve sends the text shown on the post: exactly that is posted.
+            shown = _embed_description(interaction.message) if self.action == "approve" else None
+            await decide_announcement(bot, interaction, self.item_id, self.action, shown)
             return
         try:
             if self.kind == "unans":

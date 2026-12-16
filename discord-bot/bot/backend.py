@@ -81,6 +81,10 @@ class Backend:
         return (await self._call("POST", f"/bot/announcements/{item_id}/decision", {
             "action": action, "text": text, "discordUser": discord_user})).get("announcement") or {}
 
+    async def adjust_announcement(self, item_id: str, instruction: str, discord_user: str, text: str) -> dict:
+        return (await self._call("POST", f"/bot/announcements/{item_id}/adjust", {
+            "instruction": instruction, "text": text, "discordUser": discord_user})).get("announcement") or {}
+
     async def claim_announcement(self, item_id: str) -> None:
         await self._call("POST", f"/bot/announcements/{item_id}/claim")
 
