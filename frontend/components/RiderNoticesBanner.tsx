@@ -57,16 +57,21 @@ function Banner({
     const style = STYLES[severity] ?? STYLES.info;
     return (
         <div role={severity === 'info' ? 'status' : 'alert'} className={`w-full border-b px-4 py-3 text-sm ${style.box}`}>
-            <div className="flex items-start gap-3 max-w-4xl mx-auto">
-                <span className={`text-lg leading-none mt-0.5 ${style.icon}`} aria-hidden>{style.symbol}</span>
+            {/* Same container as the navbar, so ✕ lines up with its right edge; the text stays centred. */}
+            <div className="container mx-auto flex items-start gap-3">
                 <div className="flex-1 min-w-0">
-                    <strong className="block">{title}</strong>
-                    {message && <p className="mt-0.5 whitespace-pre-line">{message}</p>}
-                    {linkUrl && (
-                        <p className="mt-1">
-                            <NoticeLink href={linkUrl} label={linkLabel || 'Læs mere'} />
-                        </p>
-                    )}
+                    <div className="flex items-start gap-3 max-w-4xl mx-auto">
+                        <span className={`text-lg leading-none mt-0.5 ${style.icon}`} aria-hidden>{style.symbol}</span>
+                        <div className="flex-1 min-w-0">
+                            <strong className="block">{title}</strong>
+                            {message && <p className="mt-0.5 whitespace-pre-line">{message}</p>}
+                            {linkUrl && (
+                                <p className="mt-1">
+                                    <NoticeLink href={linkUrl} label={linkLabel || 'Læs mere'} />
+                                </p>
+                            )}
+                        </div>
+                    </div>
                 </div>
                 {onClose && (
                     <button
