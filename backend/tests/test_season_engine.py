@@ -239,6 +239,29 @@ class TestSeasonEngineOneDay:
         assert by_id["3"]["totalPoints"] == shared
         assert by_id["4"]["totalPoints"] == shared
 
+    def test_gc_tie_is_settled_by_last_race(self):
+        event = {
+            "id": "liga",
+            "seasonClass": "tour",
+            "resultsPhase": "finalized",
+            "standings": {
+                "A": [
+                    {"zwiftId": "1", "name": "Won last", "totalPoints": 544, "lastRacePoints": 94},
+                    {"zwiftId": "2", "name": "Tied", "totalPoints": 544, "lastRacePoints": 90},
+                    {"zwiftId": "3", "name": "Full tie 1", "totalPoints": 500, "lastRacePoints": 80},
+                    {"zwiftId": "4", "name": "Full tie 2", "totalPoints": 500, "lastRacePoints": 80},
+                    {"zwiftId": "5", "name": "Fifth", "totalPoints": 400, "lastRacePoints": 100},
+                ]
+            },
+        }
+        standings = SeasonEngine(SETTINGS).calculate_standings([event], {})
+        by_id = {e["zwiftId"]: e["totalPoints"] for e in standings["A"]}
+        scheme = DEFAULT_SEASON_RANK_POINTS["tour_overall"]
+        assert by_id == {
+            zid: points_for_place(scheme, place)
+            for zid, place in {"1": 1, "2": 2, "3": 3, "4": 3, "5": 5}.items()
+        }
+
 
 class TestSeasonEngineTourDeclass:
     def test_declassified_stage_riders_share_tour_stage_points(self):

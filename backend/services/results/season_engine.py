@@ -184,7 +184,7 @@ class SeasonEngine:
         for category, entries in standings.items():
             if not isinstance(entries, list):
                 continue
-            scored: list[tuple[str, int]] = []
+            scored: list[tuple[str, tuple[int, int]]] = []
             name_by_id: dict[str, str] = {}
             for entry in entries:
                 if not isinstance(entry, dict):
@@ -196,13 +196,18 @@ class SeasonEngine:
                     gc_pts = int(entry.get("totalPoints") or 0)
                 except (TypeError, ValueError):
                     gc_pts = 0
-                scored.append((zid, gc_pts))
+                try:
+                    last_race_pts = int(entry.get("lastRacePoints") or 0)
+                except (TypeError, ValueError):
+                    last_race_pts = 0
+                # Same order as the GC standing: total, then the last race.
+                scored.append((zid, (gc_pts, last_race_pts)))
                 name_by_id[zid] = str(entry.get("name") or "")
 
             places = competition_places(scored)
             credited: set[str] = set()
             cat_key = str(category)
-            for zid, _gc_pts in scored:
+            for zid, _score in scored:
                 place = places.get(zid)
                 if not place:
                     continue

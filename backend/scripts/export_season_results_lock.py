@@ -171,6 +171,7 @@ def _slim_event(event: dict) -> dict:
             {
                 "zwiftId": str(entry.get("zwiftId") or ""),
                 "totalPoints": _int(entry.get("totalPoints")),
+                "lastRacePoints": _int(entry.get("lastRacePoints")),
             }
             for entry in entries
             if isinstance(entry, dict)
