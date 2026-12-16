@@ -206,6 +206,8 @@ export interface StageRace {
     seasonClass: SeasonClass;
     /** Special events only: which rating sets divisions. */
     divisionRating?: DivisionRating;
+    /** vELO2 special events only: the saved division grouping. Missing = one division per vELO2 category (A–J). */
+    divisions?: Array<{ name: string; velo2Categories: string[] }>;
     bestRacesCount: number;
     resultsPhase?: ResultsPhase;
     /** Event GC entries (same shape as league standings entries). */
