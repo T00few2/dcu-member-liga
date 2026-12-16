@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SEASON_JERSEY_INTRO } from '@/lib/infoCopy';
 import { buildLlmsTxt, type LlmsLeagueSettings, type LlmsStageRace } from '@/lib/llmsTxt';
 
 const settings: LlmsLeagueSettings = {
@@ -69,6 +70,23 @@ describe('buildLlmsTxt', () => {
         expect(text).toContain('Alle klassikere og alle etaper tæller til Sæsonstillingen.');
         expect(text).toContain('Mål: 1: 50, 2: 40, 3: 30');
         expect(text).not.toContain('5 bedste');
+    });
+
+    it('explains jerseys, point segments, badges and participation from the shared site texts', () => {
+        const build = (classificationJerseys?: LlmsLeagueSettings['classificationJerseys']) => buildLlmsTxt({
+            siteUrl: 'https://www.dansk-ecykling.dk',
+            settings: { ...settings, classificationJerseys },
+            stageRaces,
+        });
+        const text = build({ kom: { jerseyName: 'Basic 4' }, sprint: { jerseyName: 'Fluoro 1' } });
+
+        expect(text).toContain(SEASON_JERSEY_INTRO);
+        expect(text).toContain('- Bjergtrøje (Zwift-trøje: Basic 4): KOM-føreren');
+        expect(text).toContain('- Spurttrøje (Zwift-trøje: Fluoro 1): Sprintføreren');
+        expect(text).toContain('både spurter og stigninger (KOM)');
+        expect(text).toContain('- 🐗 Frontsvin: Mest tid i front af en gruppe');
+        expect(text).toContain('Zwift- og Strava-konto (begge er påkrævet)');
+        expect(build()).not.toContain('- Bjergtrøje');
     });
 
     it('names a best-N season limit when one is configured', () => {
