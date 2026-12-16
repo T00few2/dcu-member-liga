@@ -19,6 +19,7 @@ import {
 import type { Race } from '@/types/live';
 import type { StageRace } from '@/types/admin';
 import { DEFAULT_DIVISION_LEADER_JERSEY } from '@/lib/seasonJerseys';
+import { PARTICIPATION_RULES, SEASON_JERSEY_COPY, SEASON_JERSEY_INTRO } from '@/lib/infoCopy';
 import { dualRecordingGuideLines, verificationRuleLines } from '@/lib/verificationCopy';
 import VerificationRuleNotice from '@/components/public/VerificationRuleNotice';
 
@@ -642,22 +643,19 @@ function SaesonTrojerSection() {
     const cards = [
         {
             key: 'leader',
-            title: 'Førertrøje',
-            line: 'Divisionens fører kører i denne trøje.',
+            ...SEASON_JERSEY_COPY.individual,
             src: leaderSrc,
             alt: saved?.individual?.jerseyName || DEFAULT_DIVISION_LEADER_JERSEY.alt,
         },
         ...(komSrc ? [{
             key: 'kom',
-            title: 'Bjergtrøje',
-            line: 'KOM-føreren kører i denne trøje, medmindre rytteren allerede kører i førertrøjen.',
+            ...SEASON_JERSEY_COPY.kom,
             src: komSrc,
             alt: saved?.kom?.jerseyName || 'Bjergtrøje',
         }] : []),
         ...(sprintSrc ? [{
             key: 'sprint',
-            title: 'Spurttrøje',
-            line: 'Sprintføreren kører i denne trøje, medmindre rytteren allerede kører i fører- eller bjergtrøjen.',
+            ...SEASON_JERSEY_COPY.sprint,
             src: sprintSrc,
             alt: saved?.sprint?.jerseyName || 'Spurttrøje',
         }] : []),
@@ -670,10 +668,7 @@ function SaesonTrojerSection() {
     return (
         <div className="space-y-4">
             <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-                I hver division kan tre sæsontrøjer bæres, men en rytter kører kun i én.
-                Rækkefølgen er førertrøje, bjergtrøje og spurttrøje. Har rytteren optjent en lavere trøje,
-                går den til næste rytter i den stilling. På sæsonstillingen vises den trøje, rytteren har
-                optjent men ikke kører i, halvgennemsigtig. Kvindestillingen tildeler ikke sæsontrøjer.
+                {SEASON_JERSEY_INTRO}
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
                 {cards.map((card) => (
@@ -716,8 +711,8 @@ function ReglerSection() {
             </p>
             <div className="space-y-4">
                 <div className="pl-4 border-l-4 border-primary">
-                    <h4 className="font-bold text-slate-900 dark:text-white mb-1">Registrering af højde og vægt</h4>
-                    <p className="text-slate-600 dark:text-slate-400">Deltagere skal være registreret med korrekt højde og vægt på deres profil samt i Zwift, så Watt/kg udregnes korrekt i spillet.</p>
+                    <h4 className="font-bold text-slate-900 dark:text-white mb-1">{PARTICIPATION_RULES[0]!.title}</h4>
+                    <p className="text-slate-600 dark:text-slate-400">{PARTICIPATION_RULES[0]!.text}</p>
                 </div>
                 <div className="pl-4 border-l-4 border-tertiary">
                     <h4 className="font-bold text-slate-900 dark:text-white mb-1">Stikprøvekontrol (Weight Verification)</h4>
@@ -731,9 +726,9 @@ function ReglerSection() {
                     </p>
                 </div>
                 <div className="pl-4 border-l-4 border-blue-500">
-                    <h4 className="font-bold text-slate-900 dark:text-white mb-1">Tilslutning af profil</h4>
+                    <h4 className="font-bold text-slate-900 dark:text-white mb-1">{PARTICIPATION_RULES[1]!.title}</h4>
                     <p className="text-slate-600 dark:text-slate-400">
-                        Husk at forbinde din Zwift- og Strava-konto (begge er påkrævet) i dine brugerindstillinger her på siden, før du tilmelder dig et løb.
+                        {PARTICIPATION_RULES[1]!.text}
                     </p>
                 </div>
                 <div className="pl-4 border-l-4 border-orange-400">

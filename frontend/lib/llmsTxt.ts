@@ -1,5 +1,7 @@
 import type { LigaCategoryDef } from '@/lib/ligaCategories';
 import { catLower, effectiveLigaCategories } from '@/lib/ligaCategories';
+import { PARTICIPATION_RULES, SEASON_JERSEY_COPY, SEASON_JERSEY_INTRO } from '@/lib/infoCopy';
+import { RIDE_BADGES, RIDE_BADGE_ORDER } from '@/lib/rideBadges';
 import {
     DEFAULT_SEASON_RANK_POINTS,
     SEASON_POINT_TABLE_LABELS,
@@ -8,6 +10,8 @@ import {
 import { isOneDaySeasonClass, tourEvents, tourGcCountingSentence } from '@/lib/seasonUi';
 import { dualRecordingGuideLines, verificationRuleLines } from '@/lib/verificationCopy';
 import type { SeasonRankPointTable, SeasonRankPoints, StageRace } from '@/types/admin';
+
+type JerseyKey = keyof typeof SEASON_JERSEY_COPY;
 
 export type LlmsLeagueSettings = {
     gracePeriod?: number;
@@ -18,6 +22,7 @@ export type LlmsLeagueSettings = {
     seasonBestResultsCount?: number;
     ligaCategories?: LigaCategoryDef[];
     weightVerificationValidDays?: number;
+    classificationJerseys?: Partial<Record<JerseyKey, { jerseyName?: string | null } | null>> | null;
 };
 
 export type LlmsStageRace = {
@@ -63,6 +68,17 @@ function categoryLines(cats: LigaCategoryDef[], grace: number): string[] {
         const verification = row.requiresVerification === true ? 'verifikation kræves' : 'ingen verifikation';
         return `- ${row.name}: vELO ${range} (${graceLabel}; ${verification})`;
     });
+}
+
+function jerseyLines(settings: LlmsLeagueSettings): string[] {
+    // As on /info: the KOM and sprint jerseys exist once the admins have chosen them.
+    return (['individual', 'kom', 'sprint'] as const)
+        .filter((key) => key === 'individual' || settings.classificationJerseys?.[key])
+        .map((key) => {
+            const { title, line } = SEASON_JERSEY_COPY[key];
+            const name = settings.classificationJerseys?.[key]?.jerseyName;
+            return `- ${title}${name ? ` (Zwift-trøje: ${name})` : ''}: ${line}`;
+        });
 }
 
 export function buildLlmsTxt(input: {
@@ -124,6 +140,10 @@ export function buildLlmsTxt(input: {
         '',
         ...categoryLines(cats, grace),
         '',
+        '## Deltagelse',
+        '',
+        ...PARTICIPATION_RULES.map((rule) => `- ${rule.title}: ${rule.text}`),
+        '',
         '## Udstyr og verifikation',
         '',
     );
@@ -138,6 +158,7 @@ export function buildLlmsTxt(input: {
         '## Point',
         '',
         'I hvert løb gives point for målplacering og for FAL-spurter (først over stregen). Dagens samlede score afgør placeringen.',
+        'FAL-point gives på alle løbets pointsegmenter, både spurter og stigninger (KOM). Løbets pointsegmenter står på løbet i sæsonkalenderen.',
         `Mål: ${formatPlaceList(settings.finishPoints)}`,
         `FAL-spurt: ${formatPlaceList(settings.sprintPoints)}`,
         `Tour-GC (etapeplacering til samlet stilling): ${formatPlaceList(settings.leagueRankPoints)}`,
@@ -153,6 +174,17 @@ export function buildLlmsTxt(input: {
     }
 
     lines.push(
+        '',
+        '## Sæsontrøjer',
+        '',
+        SEASON_JERSEY_INTRO,
+        ...jerseyLines(settings),
+        'Spurtstillingen er summen af en rytters FAL-point på spurter i alle sæsonens færdigbehandlede løb. Bjergstillingen (KOM) er summen af FAL-point på stigninger. Placeringen i mål tæller ikke med i de to stillinger.',
+        '',
+        '## Badges i løbsresultater',
+        '',
+        'Et ikon ved en rytters navn er et badge for det enkelte løb:',
+        ...RIDE_BADGE_ORDER.map((key) => `- ${RIDE_BADGES[key].emoji} ${RIDE_BADGES[key].label}: ${RIDE_BADGES[key].description}`),
         '',
         '## Sider',
         '',

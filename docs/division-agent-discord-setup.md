@@ -64,7 +64,13 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
   - the site's generated `/llms.txt` (built from the league settings, stage races and news, plus the Code of
     Conduct Google Doc), re-read every 10 minutes;
   - the race schedule, standings and results in Firestore (no event secrets);
-  - published news posts and the current data policy.
+  - published news posts and the current data policy;
+  - for everything else, the site itself (`site_tools.py`), with nothing to keep up to date:
+    - **public data**: the app's own GET endpoints, called as a logged-out visitor. New endpoints are available
+      at once, and the bot sees nothing a logged-out visitor cannot;
+    - **the site's source code**: the public GitHub repo's `main`, re-read every hour. It holds every rule, page
+      text, badge and icon. Admin pages, login, predictions and the agent itself are left out. (Other repo:
+      `SITE_SOURCE_REPO`. If the repo becomes private, only this part stops working.)
 - **Personal questions** need Discord linked in the app (*Registrering → Forbindelser*): the rider's own
   registration, verification, sign-ups and standing, and their division.
 - **Division answers** follow the auto-reply switch on the admin page (*Agent*, "Answer division questions
@@ -74,7 +80,8 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
   for riders who have raced). The rider is told the outcome in their thread.
 - **Questions the bot cannot answer** are never guessed: they appear in **#division-admin** (with a link to the
   thread and a **Løst / Solved** button) and on the admin page under *Agent → Unanswered questions*.
-  Reply to the rider in the thread, then fix the gap at its source (league settings, a news post, the Code of
+  Suggestions and wishes only an admin can carry out appear there too.
+  Reply to the rider in the thread. If the site says nothing about it, fix the gap at its source (league settings, a news post, the Code of
   Conduct doc or the site text that feeds `/llms.txt`), so the bot can answer it next time.
 - Proposals made by the agent itself also appear in **#division-admin**. Deciding on the admin page instead updates
   the Discord post.
