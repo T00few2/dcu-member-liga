@@ -113,6 +113,18 @@ def draft_embed(d: dict) -> discord.Embed:
     return embed
 
 
+ANNOUNCEMENT_MAX = 2000  # posted as one Discord message
+
+
+def announcement_embed(a: dict, channel_id: int) -> discord.Embed:
+    """The race-day post as a draft; the description is the whole text, read back by Edit."""
+    embed = discord.Embed(title=_cut(f"Race-day post: {a.get('title') or a.get('id')}", 250),
+                          description=_cut(a.get("draft") or "—", ANNOUNCEMENT_MAX), colour=PENDING_COLOUR)
+    embed.add_field(name="Posts in", value=f"<#{channel_id}>", inline=False)
+    embed.set_footer(text=f"Nothing is posted before an admin approves · {a.get('id')}")
+    return embed
+
+
 def thread_url(guild_id: int | str | None, thread_id: int | str | None) -> str | None:
     return f"https://discord.com/channels/{guild_id}/{thread_id}" if guild_id and thread_id else None
 

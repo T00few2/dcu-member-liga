@@ -1,14 +1,16 @@
 """Admin channel: buttons and modals on proposals and reply drafts.
 
-Buttons are persistent `DynamicItem`s (custom_id `dcu:<prop|draft>:<action>:<id>`), so
+Buttons are persistent `DynamicItem`s (custom_id `dcu:<prop|draft|ann|unans>:<action>:<id>`), so
 they keep working after the bot restarts. Only members with the admin role may use them.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 
 from bot import embeds
@@ -52,6 +54,13 @@ def draft_view(draft_id: str) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for action, label, style in DRAFT_ACTIONS:
         view.add_item(ActionButton("draft", action, draft_id, label=label, style=style))
+    return view
+
+
+def announcement_view(item_id: str) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    for action, label, style in PROPOSAL_ACTIONS:  # the same Approve / Edit / Reject
+        view.add_item(ActionButton("ann", action, item_id, label=label, style=style))
     return view
 
 
@@ -143,6 +152,40 @@ class DraftEditModal(discord.ui.Modal, title="Edit the reply"):
         await _finish(interaction, "edited")
 
 
+async def decide_announcement(bot: "DcuBot", interaction: discord.Interaction, item_id: str, action: str,
+                              text: str | None = None) -> None:
+    """Store the decision and post the approved text right away. The interaction is already deferred."""
+    try:
+        result = await bot.backend.decide_announcement(item_id, action, who(interaction.user), text=text)
+    except BackendError as e:
+        await _fail(interaction, e.message)
+        return
+    await _finish(interaction, result.get("status") or action)
+    if action == "reject":
+        return
+    try:
+        await bot.post_announcement(item_id, result.get("finalText") or "")
+    except (BackendError, discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError) as e:
+        logger.warning("announcement %s not posted yet: %s", item_id, e)
+        await _fail(interaction, f"Approved, but posting in <#{bot.config.announcement_channel_id}> failed ({e}). "
+                                 "I retry every minute until the race starts. Check that I may view the channel "
+                                 "and send messages there.")
+
+
+class AnnouncementEditModal(discord.ui.Modal, title="Edit and post"):
+    def __init__(self, bot: "DcuBot", item_id: str, draft_text: str):
+        super().__init__()
+        self.bot, self.item_id = bot, item_id
+        self.text = discord.ui.TextInput(label="Posted as soon as you submit",
+                                         default=draft_text[:embeds.ANNOUNCEMENT_MAX],
+                                         max_length=embeds.ANNOUNCEMENT_MAX, style=discord.TextStyle.paragraph)
+        self.add_item(self.text)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await decide_announcement(self.bot, interaction, self.item_id, "edit", self.text.value)
+
+
 def _embed_field(message: discord.Message | None, name: str) -> str:
     for embed in (message.embeds if message else []):
         for field in embed.fields:
@@ -162,7 +205,7 @@ def post_divisions(message: discord.Message | None) -> list[str]:
     return [d.strip().replace("\\.", ".") for d in text.split(",") if d.strip()]
 
 
-TEMPLATE = r"dcu:(?P<kind>prop|draft|unans):(?P<action>[a-z]+):(?P<id>[0-9a-zA-Z_-]+)"
+TEMPLATE = r"dcu:(?P<kind>prop|draft|unans|ann):(?P<action>[a-z]+):(?P<id>[0-9a-zA-Z_-]+)"
 
 
 class ActionButton(discord.ui.DynamicItem[discord.ui.Button], template=TEMPLATE):
@@ -194,7 +237,14 @@ class ActionButton(discord.ui.DynamicItem[discord.ui.Button], template=TEMPLATE)
             await interaction.response.send_modal(
                 DraftEditModal(bot, self.item_id, _embed_description(interaction.message)))
             return
+        if self.kind == "ann" and self.action == "edit":
+            await interaction.response.send_modal(
+                AnnouncementEditModal(bot, self.item_id, _embed_description(interaction.message)))
+            return
         await interaction.response.defer()
+        if self.kind == "ann":
+            await decide_announcement(bot, interaction, self.item_id, self.action)
+            return
         try:
             if self.kind == "unans":
                 await bot.backend.resolve_unanswered(self.item_id, who(interaction.user))

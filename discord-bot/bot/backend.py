@@ -72,6 +72,11 @@ class Backend:
         return (await self._call("POST", f"/bot/replies/{draft_id}/decision", {
             "action": action, "text": text, "discordUser": discord_user})).get("draft") or {}
 
+    async def decide_announcement(self, item_id: str, action: str, discord_user: str,
+                                  text: str | None = None) -> dict:
+        return (await self._call("POST", f"/bot/announcements/{item_id}/decision", {
+            "action": action, "text": text, "discordUser": discord_user})).get("announcement") or {}
+
     async def resolve_unanswered(self, item_id: str, discord_user: str) -> dict:
         return (await self._call("POST", f"/bot/unanswered/{item_id}/resolve", {
             "discordUser": discord_user})).get("unanswered") or {}

@@ -292,6 +292,31 @@
         }
       }
     },
+    "race_announcements": {
+      "type": "array",
+      "description": "Admin-only. Race-day post for the Discord announcement channel (doc id = Copenhagen date YYYY-MM-DD, one post for all races that day). Drafted by the backend, decided by an admin in the Discord admin channel, posted by the bot.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "_id": { "type": "string" },
+          "id": { "type": "string" },
+          "title": { "type": "string", "description": "Race names, for the admin channel" },
+          "raceIds": { "type": "array", "items": { "type": "string" } },
+          "lastStartAt": { "type": "string", "format": "date-time", "description": "Nothing is approved or posted after this" },
+          "status": { "type": "string", "enum": ["drafting", "pending", "approved", "edited", "rejected"], "description": "drafting is a short claim while the text is written" },
+          "draft": { "type": "string" },
+          "finalText": { "type": "string", "description": "The approved text (at most 2000 characters)" },
+          "model": { "type": ["string", "null"], "description": "Null when the plain template was used" },
+          "usage": { "type": ["object", "null"], "additionalProperties": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "decidedAt": { "type": "string", "format": "date-time" },
+          "decidedBy": { "type": "string" },
+          "adminMessageId": { "type": "string" },
+          "announcementMessageId": { "type": "string", "description": "Set once posted in the announcement channel" }
+        }
+      }
+    },
     "bot_unanswered_questions": {
       "type": "array",
       "description": "Admin-only. Questions the Discord help bot could not answer from its tools (site guide, schedule, standings, results, news, data policy, the rider's own status). Shown on the admin page and posted in the Discord admin channel; admins reply in the thread and fix the gap at its source.",

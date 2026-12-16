@@ -89,6 +89,16 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
     who has raced, approving makes the normal category transfer. An approved move is an admin placement (it
     counts as "placed by hand"), and the agent never closes or replaces a requested move.
   Non-admins in the admin channel are ignored, as is admin chatter that does not mention the bot.
+- **Race-day post**: on a race day the backend drafts a Danish post about the day's race(s) (start time, route,
+  distance, laps, segments, sign-ups; worded by Claude from the race data, or a plain template without Claude).
+  It appears in **#division-admin** from 09:00 Copenhagen time (three hours before the start for a morning race)
+  with **Approve / Edit / Reject**. Approve posts it in the announcement channel; Edit posts your text as soon as
+  you submit it. After the start nothing is posted. There is one draft per day, and a rejected one is not
+  redrafted. The post has `@everyone` in one of its sentences and pings the whole server; remove it with Edit
+  to post without a ping. Role and user mentions never ping.
+  The channel is set in `discord-bot/bot/config.py`; override it with the optional Render variable
+  `ANNOUNCEMENT_CHANNEL_ID` (for example on a test server). The bot needs *View Channel*, *Send Messages*
+  and *Mention @everyone, @here, and All Roles* there (without the last one the post appears, but nobody is pinged).
 - Each Discord user may send 30 questions per day (Copenhagen time); after that the bot says to try again
   tomorrow, and an admin can still answer by hand.
 
@@ -104,3 +114,5 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
    "flyt <rider> til <division>" → a move card in the thread → Approve (or Reject) → the card shows the decision.
 7. Ask something the site does not cover (for example "Må jeg køre på mountainbike?") → it shows up in
    #division-admin and under *Unanswered questions*; press **Løst / Solved**.
+8. On a race day after 09:00: the race-day post appears in #division-admin → Approve or Edit → it is posted once in
+   the announcement channel.

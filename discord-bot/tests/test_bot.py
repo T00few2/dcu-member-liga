@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from bot import admin, embeds  # noqa: E402
+from bot.backend import BackendError  # noqa: E402
 from bot.client import DcuBot, split_message  # noqa: E402
 from bot.config import Config, load  # noqa: E402
 
@@ -425,3 +426,84 @@ def test_proposal_cards_show_current_velo_and_placement_and_keep_numbered_names_
     assert embeds.placement_text({"selfSelected": "Gold"}) == "Assigned automatically from vELO · self-selected Gold"
     no_numbers = embeds.proposal_embed({**p, "rider": {"velo": None, "max30": None}})
     assert no_numbers.description.splitlines()[1] == "vELO — · max30 —"
+
+
+# --- race-day announcement -------------------------------------------------------
+
+
+def _announcing(decision=None):
+    backend = MagicMock()
+    backend.ack = AsyncMock()
+    backend.decide_announcement = AsyncMock(return_value=decision or {"status": "approved", "finalText": "Løb i dag"})
+    bot = _bot(backend)
+    channel = MagicMock()
+    channel.send = AsyncMock(return_value=SimpleNamespace(id=71))
+    bot.get_channel = MagicMock(return_value=channel)
+    post = SimpleNamespace(embeds=[embeds.announcement_embed({"id": "2026-12-16", "draft": "**Løb** i dag"}, 3)])
+    return bot, backend, channel, _interaction(bot, post)
+
+
+def test_announcement_channel_has_a_default():
+    env = {"DISCORD_BOT_TOKEN": "t", "HELP_CHANNEL_ID": "1", "ADMIN_CHANNEL_ID": "2", "ADMIN_ROLE_ID": "3",
+           "BACKEND_URL": "https://x/", "BOT_SHARED_SECRET": "s"}
+    assert load(env).announcement_channel_id == 1568569640916090920
+    assert load({**env, "ANNOUNCEMENT_CHANNEL_ID": "4"}).announcement_channel_id == 4
+
+
+async def test_an_announcement_draft_goes_to_the_admin_channel_only():
+    bot, backend, _, _ = _announcing()
+    backend.pending = AsyncMock(return_value=[
+        {"kind": "announcement_draft", "id": "2026-12-16", "announcement": {"id": "2026-12-16", "draft": "Hej"}}])
+    admin_channel = MagicMock()
+    admin_channel.send = AsyncMock(return_value=SimpleNamespace(id=12))
+    bot.get_channel = MagicMock(side_effect={2: admin_channel}.__getitem__)
+    assert await bot.relay_once() == 1
+    sent = admin_channel.send.await_args.kwargs
+    assert sent["embed"].description == "Hej"
+    ids = [c.custom_id for c in sent["view"].children]
+    assert ids == [f"dcu:ann:{a}:2026-12-16" for a in ("approve", "edit", "reject")]
+    assert all(admin.ActionButton.__discord_ui_compiled_template__.match(i) for i in ids)
+    backend.ack.assert_awaited_once_with("announcement_draft", "2026-12-16", 12)
+
+
+async def test_approving_posts_once_even_if_the_ack_fails():
+    bot, backend, channel, interaction = _announcing()
+    backend.ack = AsyncMock(side_effect=[BackendError("down", 500), None])
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    backend.pending = AsyncMock(return_value=[{"kind": "announcement", "id": "2026-12-16", "text": "Løb i dag"}])
+    assert await bot.relay_once() == 1  # the relay only retries the ack
+    channel.send.assert_awaited_once()
+    assert channel.send.await_args.args == ("Løb i dag",)
+    mentions = channel.send.await_args.kwargs["allowed_mentions"]
+    assert (mentions.everyone, mentions.roles, mentions.users) == (True, False, False)
+    assert bot.get_channel.call_args_list[0].args == (bot.config.announcement_channel_id,)
+
+
+async def test_editing_starts_from_the_draft_and_posts_the_new_text():
+    bot, backend, channel, interaction = _announcing({"status": "edited", "finalText": "Ny tekst"})
+    await admin.ActionButton("ann", "edit", "2026-12-16").callback(interaction)
+    modal = interaction.response.send_modal.await_args.args[0]
+    assert modal.text.default == "**Løb** i dag"
+    channel.send.assert_not_awaited()
+    modal.text._value = "Ny tekst"
+    await modal.on_submit(interaction)
+    backend.decide_announcement.assert_awaited_once_with("2026-12-16", "edit", "Admin", text="Ny tekst")
+    assert channel.send.await_args.args == ("Ny tekst",)
+
+
+async def test_rejecting_posts_nothing_and_non_admins_cannot_decide():
+    bot, backend, channel, interaction = _announcing({"status": "rejected"})
+    interaction.user.roles = []
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    backend.decide_announcement.assert_not_awaited()
+    interaction.user.roles = [SimpleNamespace(id=99)]
+    await admin.ActionButton("ann", "reject", "2026-12-16").callback(interaction)
+    backend.decide_announcement.assert_awaited_once()
+    channel.send.assert_not_awaited()
+
+
+async def test_the_admin_is_told_when_the_channel_refuses_the_post():
+    bot, _, channel, interaction = _announcing()
+    channel.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "Missing Permissions"))
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    assert "failed" in interaction.followup.send.await_args.args[0]

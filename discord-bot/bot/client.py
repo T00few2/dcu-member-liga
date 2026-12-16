@@ -9,6 +9,9 @@ Admin channel: every `poll_seconds` the bot asks the backend what to post or del
 (`/bot/pending`: proposals, reply drafts and questions the bot could not answer) and
 acknowledges each item (`/bot/ack`) so nothing is sent twice.
 
+Announcement channel: on a race day the backend drafts a post; an admin approves, edits or
+rejects it in the admin channel, and only then is it posted in the announcement channel.
+
 Admin chat: an admin who mentions the bot in the admin channel gets a thread where they can
 talk with the division agent (`/bot/admin/ask`): why a rider is in a division, which division
 the agent suggests, and "move X to Y". A move comes back as a proposal, posted in the thread
@@ -68,6 +71,8 @@ class DcuBot(discord.Client):
         self.backend = backend or Backend(config.backend_url, config.shared_secret)
         self.divisions: dict[str, list[str]] = {}  # proposal id -> division names (for Edit)
         self.known_divisions: list[str] = []
+        self._announced: dict[str, int] = {}  # announcement id -> posted message id
+        self._announce_lock = asyncio.Lock()
         self._poller: asyncio.Task | None = None
 
     async def setup_hook(self) -> None:
@@ -249,6 +254,20 @@ class DcuBot(discord.Client):
                 logger.warning("relay item %s/%s failed: %s", item.get("kind"), item.get("id"), exc)
         return done
 
+    async def post_announcement(self, item_id: str, text: str) -> None:
+        """Post an approved announcement once, also when the button and the relay both get here or
+        the acknowledgement fails: a public post must never be repeated."""
+        async with self._announce_lock:
+            if item_id not in self._announced:
+                channel_id = self.config.announcement_channel_id
+                channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
+                # @everyone in the approved text pings (the bot needs Discord's "Mention Everyone"
+                # permission there); role and user mentions never do.
+                mentions = discord.AllowedMentions(everyone=True, users=False, roles=False)
+                msg = await channel.send(text, allowed_mentions=mentions)
+                self._announced[item_id] = msg.id
+            await self.backend.ack("announcement", item_id, self._announced[item_id])
+
     async def _handle(self, item: dict, admin_channel) -> bool:
         kind, item_id = item.get("kind"), str(item.get("id"))
         if kind == "proposal":
@@ -269,6 +288,13 @@ class DcuBot(discord.Client):
             for part in split_message(item.get("text") or ""):
                 await thread.send(part)
             await self.backend.ack(kind, item_id)
+        elif kind == "announcement_draft":
+            msg = await admin_channel.send(
+                embed=embeds.announcement_embed(item.get("announcement") or {}, self.config.announcement_channel_id),
+                view=admin.announcement_view(item_id))
+            await self.backend.ack(kind, item_id, msg.id)
+        elif kind == "announcement":
+            await self.post_announcement(item_id, item.get("text") or "")
         elif kind == "unanswered":
             u = item.get("unanswered") or {}
             guild = getattr(getattr(admin_channel, "guild", None), "id", None)
