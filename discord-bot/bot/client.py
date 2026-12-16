@@ -25,10 +25,11 @@ import asyncio
 import logging
 import re
 
+import aiohttp
 import discord
 
 from bot import admin, embeds
-from bot.backend import Backend, BackendError
+from bot.backend import Backend, BackendError, PostUnconfirmed
 from bot.config import Config
 
 logger = logging.getLogger(__name__)
@@ -254,19 +255,35 @@ class DcuBot(discord.Client):
                 logger.warning("relay item %s/%s failed: %s", item.get("kind"), item.get("id"), exc)
         return done
 
-    async def post_announcement(self, item_id: str, text: str) -> None:
-        """Post an approved announcement once, also when the button and the relay both get here or
-        the acknowledgement fails: a public post must never be repeated."""
+    async def post_announcement(self, item_id: str, text: str, *, claimed: bool = False) -> None:
+        """Post an approved announcement at most once: it pings everyone. The claim is stored in the
+        backend before sending, so a restarted bot never repeats a post whose acknowledgement was
+        lost (`claimed`). Raises `PostUnconfirmed` when the post may be out; other errors mean it isn't.
+        Once it is posted, a failed acknowledgement is only logged: the relay retries it."""
         async with self._announce_lock:
             if item_id not in self._announced:
+                if claimed:
+                    raise PostUnconfirmed("an earlier attempt was never confirmed")
                 channel_id = self.config.announcement_channel_id
                 channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
                 # @everyone in the approved text pings (the bot needs Discord's "Mention Everyone"
                 # permission there); role and user mentions never do.
                 mentions = discord.AllowedMentions(everyone=True, users=False, roles=False)
-                msg = await channel.send(text, allowed_mentions=mentions)
+                await self.backend.claim_announcement(item_id)
+                try:
+                    msg = await channel.send(text, allowed_mentions=mentions)
+                except discord.HTTPException as e:
+                    if e.status >= 500:
+                        raise PostUnconfirmed(str(e)) from e
+                    await self.backend.release_announcement(item_id)  # refused: certainly not posted
+                    raise
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+                    raise PostUnconfirmed(str(e) or type(e).__name__) from e
                 self._announced[item_id] = msg.id
-            await self.backend.ack("announcement", item_id, self._announced[item_id])
+            try:
+                await self.backend.ack("announcement", item_id, self._announced[item_id])
+            except (BackendError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                logger.warning("ack of announcement %s failed, retrying later: %s", item_id, e)
 
     async def _handle(self, item: dict, admin_channel) -> bool:
         kind, item_id = item.get("kind"), str(item.get("id"))
@@ -294,7 +311,12 @@ class DcuBot(discord.Client):
                 view=admin.announcement_view(item_id))
             await self.backend.ack(kind, item_id, msg.id)
         elif kind == "announcement":
-            await self.post_announcement(item_id, item.get("text") or "")
+            try:
+                await self.post_announcement(item_id, item.get("text") or "", claimed=bool(item.get("claimed")))
+            except PostUnconfirmed as e:
+                logger.warning("announcement %s unconfirmed: %s", item_id, e)
+                await admin_channel.send(embeds.unconfirmed_text(self.config.announcement_channel_id))
+                await self.backend.ack("announcement_unconfirmed", item_id)
         elif kind == "unanswered":
             u = item.get("unanswered") or {}
             guild = getattr(getattr(admin_channel, "guild", None), "id", None)

@@ -313,6 +313,8 @@
           "decidedAt": { "type": "string", "format": "date-time" },
           "decidedBy": { "type": "string" },
           "adminMessageId": { "type": "string" },
+          "postClaimedAt": { "type": ["string", "null"], "format": "date-time", "description": "Set before the bot sends the public post; never sent again while set. Cleared when Discord refused the post" },
+          "unconfirmedNotified": { "type": "boolean", "description": "The admins were told that a claimed post was never confirmed" },
           "announcementMessageId": { "type": "string", "description": "Set once posted in the announcement channel" }
         }
       }

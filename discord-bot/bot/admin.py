@@ -14,7 +14,7 @@ import aiohttp
 import discord
 
 from bot import embeds
-from bot.backend import BackendError
+from bot.backend import BackendError, PostUnconfirmed
 
 if TYPE_CHECKING:
     from bot.client import DcuBot
@@ -165,6 +165,9 @@ async def decide_announcement(bot: "DcuBot", interaction: discord.Interaction, i
         return
     try:
         await bot.post_announcement(item_id, result.get("finalText") or "")
+    except PostUnconfirmed as e:
+        logger.warning("announcement %s unconfirmed: %s", item_id, e)
+        await _fail(interaction, embeds.unconfirmed_text(bot.config.announcement_channel_id))
     except (BackendError, discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError) as e:
         logger.warning("announcement %s not posted yet: %s", item_id, e)
         await _fail(interaction, f"Approved, but posting in <#{bot.config.announcement_channel_id}> failed ({e}). "

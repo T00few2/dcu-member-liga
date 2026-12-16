@@ -330,9 +330,50 @@ def pending_items(db: Any, now: datetime | None = None,
     if doc.get("status") == "pending" and not doc.get("adminMessageId"):
         return [{"kind": "announcement_draft", "id": doc["id"],
                  "announcement": {k: doc.get(k) for k in ("id", "title", "draft")}}]
-    if doc.get("status") in ("approved", "edited") and not doc.get("announcementMessageId"):
-        return [{"kind": "announcement", "id": doc["id"], "text": doc.get("finalText")}]
+    if _unposted(doc) and not doc.get("unconfirmedNotified"):
+        return [{"kind": "announcement", "id": doc["id"], "text": doc.get("finalText"),
+                 "claimed": bool(doc.get("postClaimedAt"))}]
     return []
+
+
+def _unposted(doc: dict) -> bool:
+    return doc.get("status") in ("approved", "edited") and not doc.get("announcementMessageId")
+
+
+def claim_post(db: Any, item_id: str, now: datetime | None = None) -> None:
+    """Taken once, right before the bot sends the public post (it pings everyone). A claim without
+    a message id means the post may be out there, so no bot process ever sends it again."""
+    t = now or _now()
+    ref = db.collection(COLLECTION).document(str(item_id))
+
+    def check(snap: Any) -> None:
+        if not getattr(snap, "exists", False):
+            raise AnnouncementError("Not found", 404)
+        doc = snap.to_dict() or {}
+        if not _unposted(doc) or doc.get("postClaimedAt") or _started(doc, t):
+            raise AnnouncementError("This announcement can't be posted (again)", 409)
+
+    update = {"postClaimedAt": t.isoformat()}
+    if hasattr(db, "transaction"):
+        from firebase_admin import firestore
+
+        @firestore.transactional
+        def _take(tx):
+            check(ref.get(transaction=tx))
+            tx.update(ref, update)
+
+        _take(db.transaction())
+        return
+    check(ref.get())
+    ref.update(update)
+
+
+def release_post(db: Any, item_id: str) -> None:
+    """Discord refused the post, so it is certain that nothing went out: it may be tried again."""
+    ref = db.collection(COLLECTION).document(str(item_id))
+    if not getattr(ref.get(), "exists", False):
+        raise AnnouncementError("Not found", 404)
+    ref.update({"postClaimedAt": None})
 
 
 def _started(doc: dict, now: datetime) -> bool:

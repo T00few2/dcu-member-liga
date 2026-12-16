@@ -1,6 +1,7 @@
 """Bot logic with mocked Discord objects and a mocked backend."""
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from types import SimpleNamespace
@@ -435,6 +436,8 @@ def _announcing(decision=None):
     backend = MagicMock()
     backend.ack = AsyncMock()
     backend.decide_announcement = AsyncMock(return_value=decision or {"status": "approved", "finalText": "Løb i dag"})
+    backend.claim_announcement = AsyncMock()
+    backend.release_announcement = AsyncMock()
     bot = _bot(backend)
     channel = MagicMock()
     channel.send = AsyncMock(return_value=SimpleNamespace(id=71))
@@ -471,7 +474,9 @@ async def test_approving_posts_once_even_if_the_ack_fails():
     backend.ack = AsyncMock(side_effect=[BackendError("down", 500), None])
     await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
     backend.pending = AsyncMock(return_value=[{"kind": "announcement", "id": "2026-12-16", "text": "Løb i dag"}])
+    interaction.followup.send.assert_not_awaited()  # it is posted: the admin isn't told it failed
     assert await bot.relay_once() == 1  # the relay only retries the ack
+    assert backend.ack.await_count == 2
     channel.send.assert_awaited_once()
     assert channel.send.await_args.args == ("Løb i dag",)
     mentions = channel.send.await_args.kwargs["allowed_mentions"]
@@ -507,3 +512,38 @@ async def test_the_admin_is_told_when_the_channel_refuses_the_post():
     channel.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "Missing Permissions"))
     await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
     assert "failed" in interaction.followup.send.await_args.args[0]
+    bot.backend.release_announcement.assert_awaited_once_with("2026-12-16")  # may be tried again
+
+
+async def test_a_restarted_bot_never_repeats_a_post_whose_ack_was_lost():
+    bot, backend, channel, interaction = _announcing()
+    backend.ack = AsyncMock(side_effect=BackendError("down", 500))
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    channel.send.assert_awaited_once()
+
+    restarted = _bot(backend)  # nothing remembered in memory
+    backend.ack = AsyncMock()
+    backend.pending = AsyncMock(return_value=[
+        {"kind": "announcement", "id": "2026-12-16", "text": "Løb i dag", "claimed": True}])
+    admin_channel = MagicMock()
+    admin_channel.send = AsyncMock()
+    restarted.get_channel = MagicMock(side_effect=lambda cid: admin_channel if cid == 2 else channel)
+    assert await restarted.relay_once() == 1
+    channel.send.assert_awaited_once()  # still only the first post
+    assert "check the channel" in admin_channel.send.await_args.args[0]
+    backend.ack.assert_awaited_once_with("announcement_unconfirmed", "2026-12-16")
+
+
+async def test_nothing_is_sent_without_the_claim():
+    bot, backend, channel, interaction = _announcing()
+    backend.claim_announcement = AsyncMock(side_effect=BackendError("taken", 409))
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    channel.send.assert_not_awaited()
+
+
+async def test_an_unclear_discord_error_keeps_the_claim():
+    bot, backend, channel, interaction = _announcing()
+    channel.send = AsyncMock(side_effect=asyncio.TimeoutError())
+    await admin.ActionButton("ann", "approve", "2026-12-16").callback(interaction)
+    backend.release_announcement.assert_not_awaited()
+    assert "won't send it again" in interaction.followup.send.await_args.args[0]

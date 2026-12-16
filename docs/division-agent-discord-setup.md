@@ -95,7 +95,8 @@ The next backend deploy picks them up. Riders can then link Discord under *Regis
   with **Approve / Edit / Reject**. Approve posts it in the announcement channel; Edit posts your text as soon as
   you submit it. After the start nothing is posted. There is one draft per day, and a rejected one is not
   redrafted. The post has `@everyone` in one of its sentences and pings the whole server; remove it with Edit
-  to post without a ping. Role and user mentions never ping.
+  to post without a ping. It is sent at most once: if the bot can't confirm that it went out (for example a restart
+  mid-post), it asks the admins to check the channel instead of posting again. Role and user mentions never ping.
   The channel is set in `discord-bot/bot/config.py`; override it with the optional Render variable
   `ANNOUNCEMENT_CHANNEL_ID` (for example on a test server). The bot needs *View Channel*, *Send Messages*
   and *Mention @everyone, @here, and All Roles* there (without the last one the post appears, but nobody is pinged).

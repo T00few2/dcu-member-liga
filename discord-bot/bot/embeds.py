@@ -125,6 +125,11 @@ def announcement_embed(a: dict, channel_id: int) -> discord.Embed:
     return embed
 
 
+def unconfirmed_text(channel_id: int) -> str:
+    return (f"⚠️ I can't confirm that the approved race-day post reached <#{channel_id}>. Please check the channel. "
+            "I won't send it again, so nobody is pinged twice: if it is missing, post it by hand.")
+
+
 def thread_url(guild_id: int | str | None, thread_id: int | str | None) -> str | None:
     return f"https://discord.com/channels/{guild_id}/{thread_id}" if guild_id and thread_id else None
 

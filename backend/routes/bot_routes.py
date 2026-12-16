@@ -7,6 +7,7 @@
 - `POST /bot/ack`: mark an item as posted / delivered so it is never sent twice.
 - `POST /bot/proposals/<id>/decision`, `POST /bot/replies/<id>/decision`: admin buttons.
 - `POST /bot/announcements/<id>/decision`: approve / edit / reject the race-day post.
+- `POST /bot/announcements/<id>/claim`, `.../release`: take the public post once, before sending it.
 - `POST /bot/unanswered/<id>/resolve`: an admin marks an unanswered question as solved.
 - `POST /bot/admin/ask`: an admin talks with the division agent in the admin channel
   (why a rider is in a division, what the agent suggests, prepare a move).
@@ -208,6 +209,7 @@ ACK_FIELDS = {
     "unanswered_resolved": (lt.UNANSWERED, "discord.adminUpdated"),
     "announcement_draft": (race_announcements.COLLECTION, "adminMessageId"),
     "announcement": (race_announcements.COLLECTION, "announcementMessageId"),
+    "announcement_unconfirmed": (race_announcements.COLLECTION, "unconfirmedNotified"),
 }
 
 
@@ -299,6 +301,23 @@ def bot_announcement_decision(item_id: str):
         return jsonify({"message": e.message}), e.status_code
     except Exception as e:
         logger.error("bot_announcement_decision error: %s", e)
+        return jsonify({"message": "Something went wrong"}), 500
+
+
+@integration_bp.route("/bot/announcements/<item_id>/<any(claim, release):step>", methods=["POST"])
+def bot_announcement_post_claim(item_id: str, step: str):
+    err = _bot()
+    if err:
+        return err
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+    try:
+        (race_announcements.claim_post if step == "claim" else race_announcements.release_post)(db, item_id)
+        return jsonify({"ok": True}), 200
+    except race_announcements.AnnouncementError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception as e:
+        logger.error("bot_announcement_post_claim error: %s", e)
         return jsonify({"message": "Something went wrong"}), 500
 
 

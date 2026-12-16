@@ -132,11 +132,28 @@ def test_approved_text_is_offered_until_posted_or_started(db):
         ra.decide(db, "2026-12-16", "edit", decided_by="a", text="x" * 2001, now=MORNING)
     out = ra.decide(db, "2026-12-16", "edit", decided_by="discord:A", text=" Ny tekst ", now=MORNING)
     assert (out["status"], out["finalText"]) == ("edited", "Ny tekst")
-    assert _items(db) == [{"kind": "announcement", "id": "2026-12-16", "text": "Ny tekst"}]
+    assert _items(db) == [{"kind": "announcement", "id": "2026-12-16", "text": "Ny tekst", "claimed": False}]
     assert _items(db, MORNING + timedelta(hours=10)) == []  # the race has started
     with pytest.raises(ra.AnnouncementError) as e:
         ra.decide(db, "2026-12-16", "approve", decided_by="b", now=MORNING)
     assert e.value.status_code == 409
+
+
+def test_the_public_post_is_claimed_once(db):
+    _items(db)
+    with pytest.raises(ra.AnnouncementError):
+        ra.claim_post(db, "2026-12-16", MORNING)  # not approved yet
+    ra.decide(db, "2026-12-16", "approve", decided_by="a", now=MORNING)
+    ra.claim_post(db, "2026-12-16", MORNING)
+    with pytest.raises(ra.AnnouncementError) as e:
+        ra.claim_post(db, "2026-12-16", MORNING)
+    assert e.value.status_code == 409
+    assert _items(db)[0]["claimed"] is True  # a restarted bot learns that it may be out already
+    ra.release_post(db, "2026-12-16")  # Discord refused it
+    assert _items(db)[0]["claimed"] is False
+    ra.claim_post(db, "2026-12-16", MORNING)
+    db.store["race_announcements/2026-12-16"]["unconfirmedNotified"] = True
+    assert _items(db) == []
 
 
 def test_no_approval_after_the_start_but_reject_still_works(db):
@@ -167,6 +184,11 @@ def test_bot_api_round_trip(client):  # noqa: F811
     assert http.post(url, json={"action": "approve"}).status_code == 403
     res = http.post(url, headers=H, json={"action": "approve", "discordUser": "A"})
     assert res.get_json()["announcement"]["finalText"] == "Hej"
+    claim = f"/bot/announcements/{day}/claim"
+    assert http.post(claim).status_code == 403
+    assert [http.post(claim, headers=H).status_code for _ in range(2)] == [200, 409]
+    assert http.post(f"/bot/announcements/{day}/release", headers=H).status_code == 200
+    assert http.post(claim, headers=H).status_code == 200
     assert kinds() == ["announcement"] and ack("announcement") == 200 and kinds() == []
     assert http.post(url, headers=H, json={"action": "reject"}).status_code == 409
     assert http.post("/bot/announcements/x/decision", headers=H, json={"action": "reject"}).status_code == 404
