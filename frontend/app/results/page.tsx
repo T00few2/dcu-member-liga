@@ -51,6 +51,7 @@ import {
     specialEvents,
     tourEvents,
     tourStageRaces,
+    velo2EventDivisionNames,
 } from '@/lib/seasonUi';
 
 const DEFAULT_CATEGORY_RANK = [
@@ -465,8 +466,11 @@ export default function ResultsPage() {
 
     const availableRaceCategories = useMemo(() => {
         let cats: string[];
+        const eventDivisions = velo2EventDivisionNames(selectedEvent);
         if (selectedRace?.results && Object.keys(selectedRace.results).length > 0) {
             cats = Object.keys(selectedRace.results);
+        } else if (eventDivisions) {
+            cats = eventDivisions;
         } else if (selectedRace?.eventMode === 'multi' && selectedRace.eventConfiguration) {
             cats = selectedRace.eventConfiguration.map(c => c.customCategory).filter(Boolean) as string[];
         } else if (selectedRace?.singleModeCategories?.length) {
@@ -475,7 +479,7 @@ export default function ResultsPage() {
             cats = configuredCategoryNames.length > 0 ? configuredCategoryNames : ['A', 'B', 'C', 'D', 'E'];
         }
         return sortCategoriesByRank(cats, categoryRankOrder);
-    }, [selectedRace, configuredCategoryNames, categoryRankOrder]);
+    }, [selectedRace, selectedEvent, configuredCategoryNames, categoryRankOrder]);
 
     const gcStandings: Record<string, StandingEntry[]> = (() => {
         const raw = selectedGcEvent?.standings;
@@ -485,12 +489,14 @@ export default function ResultsPage() {
     const availableGcCategories = useMemo(() => {
         const cats = Object.keys(gcStandings);
         if (cats.length > 0) return sortCategoriesByRank(cats, categoryRankOrder);
+        const eventDivisions = velo2EventDivisionNames(selectedGcEvent);
+        if (eventDivisions) return eventDivisions;
         return configuredCategoryNames.length > 0
             ? sortCategoriesByRank(configuredCategoryNames, categoryRankOrder)
             : ['A', 'B', 'C', 'D', 'E'];
-    }, [gcStandings, configuredCategoryNames, categoryRankOrder]);
+    }, [gcStandings, selectedGcEvent, configuredCategoryNames, categoryRankOrder]);
 
-    const displayRaceCategory = (selectedRace?.results && !availableRaceCategories.includes(selectedCategory) && availableRaceCategories.length > 0)
+    const displayRaceCategory = (selectedRace && !availableRaceCategories.includes(selectedCategory) && availableRaceCategories.length > 0)
         ? availableRaceCategories[0]
         : selectedCategory;
 

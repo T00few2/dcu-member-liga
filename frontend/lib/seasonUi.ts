@@ -1,6 +1,7 @@
 import type { SeasonClass, StageRace } from '@/types/admin';
 import type { Race, StandingEntry, StandingResultLine } from '@/types/live';
 import { fromTimestamp } from '@/lib/formatDate';
+import { VELO2_DIVISION_NAMES } from '@/lib/ligaCategories';
 
 export const SEASON_CLASS_LABELS: Record<SeasonClass, string> = {
     tour: 'Tour',
@@ -42,6 +43,18 @@ export function isSpecialRace(race: Pick<Race, 'special'> | null | undefined): b
 /** Race uses vELO2 divisions (special event with divisionRating velo2). */
 export function raceUsesVelo2(race: Pick<Race, 'special'> | null | undefined): boolean {
     return isSpecialRace(race) && race?.special?.divisionRating === 'velo2';
+}
+
+/**
+ * Division names of a vELO2 special event, top first. Null for every other event,
+ * which uses the league divisions.
+ */
+export function velo2EventDivisionNames(
+    event: Pick<StageRace, 'seasonClass' | 'divisionRating' | 'divisions'> | null | undefined,
+): string[] | null {
+    if (!event || !isSpecialSeasonClass(event.seasonClass) || event.divisionRating !== 'velo2') return null;
+    const names = (event.divisions ?? []).map((d) => d.name).filter(Boolean);
+    return names.length > 0 ? names : VELO2_DIVISION_NAMES;
 }
 
 /** Special events, ordered by their first race. */
