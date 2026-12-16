@@ -292,10 +292,46 @@ def write_text(facts: dict, *, model: str, client: Any) -> tuple[str, str | None
 
 # --- drafting, relaying, deciding ------------------------------------------------------
 
-def _claim(ref: Any, claim: dict, existing: dict | None) -> bool:
-    if existing is not None:  # a crashed request's claim
-        ref.set(claim)
+def _change(db: Any, ref: Any, decide_update: Callable[[dict], dict]) -> dict:
+    """Read, check and write as one step (a Firestore transaction when available), so no request
+    overwrites what another just did. `decide_update` gets the stored doc and returns the fields to
+    write, or raises `AnnouncementError` to leave it alone. Returns the doc after the change."""
+    def run(snap: Any, write: Callable[[dict], Any]) -> dict:
+        if not getattr(snap, "exists", False):
+            raise AnnouncementError("Not found", 404)
+        doc = snap.to_dict() or {}
+        update = decide_update(doc)
+        write(update)
+        return {**doc, **update}
+
+    if hasattr(db, "transaction"):
+        from firebase_admin import firestore
+
+        @firestore.transactional
+        def _run(tx):
+            return run(ref.get(transaction=tx), lambda update: tx.update(ref, update))
+
+        return _run(db.transaction())
+    return run(ref.get(), ref.update)
+
+
+def _while_drafting(db: Any, ref: Any, claimed_at: str | None, update: dict) -> bool:
+    """Write only while the day is still held by the claim made at `claimed_at`."""
+    def check(doc: dict) -> dict:
+        if doc.get("status") != "drafting" or doc.get("createdAt") != claimed_at:
+            raise AnnouncementError("Taken over by another request", 409)
+        return update
+
+    try:
+        _change(db, ref, check)
         return True
+    except AnnouncementError:
+        return False
+
+
+def _claim(db: Any, ref: Any, claim: dict, stale: dict | None) -> bool:
+    if stale is not None:  # a crashed (or very slow) request's claim
+        return _while_drafting(db, ref, stale.get("createdAt"), claim)
     try:
         ref.create(claim)
         return True
@@ -313,7 +349,7 @@ def _draft(db: Any, ref: Any, day: date, now: datetime, existing: dict | None,
         return None
     doc = {"id": day.isoformat(), "status": "drafting", "createdAt": now.isoformat(),
            "raceIds": [rid for rid, _, _ in races], "lastStartAt": races[-1][2].isoformat()}
-    if not _claim(ref, doc, existing):
+    if not _claim(db, ref, doc, existing):
         return None
     facts = collect_facts(db, day, races)
     try:
@@ -322,10 +358,10 @@ def _draft(db: Any, ref: Any, day: date, now: datetime, existing: dict | None,
         logger.warning("race announcement: no Claude client: %s", exc)
         client = None
     text, model, usage = write_text(facts, model=ps.division_agent_settings(db)["chatModel"], client=client)
-    doc.update(status="pending", draft=text, model=model, usage=usage,
-               title=", ".join(str(r.get("navn") or "Løb") for r in facts["loeb"]))
-    ref.set(doc)
-    return doc
+    update = {"status": "pending", "draft": text, "model": model, "usage": usage,
+              "title": ", ".join(str(r.get("navn") or "Løb") for r in facts["loeb"])}
+    # Another request may have taken over a slow claim, and its draft may already be approved or posted.
+    return {**doc, **update} if _while_drafting(db, ref, doc["createdAt"], update) else None
 
 
 def pending_items(db: Any, now: datetime | None = None,
@@ -361,34 +397,18 @@ def claim_post(db: Any, item_id: str, now: datetime | None = None) -> None:
     t = now or _now()
     ref = db.collection(COLLECTION).document(str(item_id))
 
-    def check(snap: Any) -> None:
-        if not getattr(snap, "exists", False):
-            raise AnnouncementError("Not found", 404)
-        doc = snap.to_dict() or {}
+    def check(doc: dict) -> dict:
         if not _unposted(doc) or doc.get("postClaimedAt") or _started(doc, t):
             raise AnnouncementError("This announcement can't be posted (again)", 409)
+        return {"postClaimedAt": t.isoformat()}
 
-    update = {"postClaimedAt": t.isoformat()}
-    if hasattr(db, "transaction"):
-        from firebase_admin import firestore
-
-        @firestore.transactional
-        def _take(tx):
-            check(ref.get(transaction=tx))
-            tx.update(ref, update)
-
-        _take(db.transaction())
-        return
-    check(ref.get())
-    ref.update(update)
+    _change(db, ref, check)
 
 
 def release_post(db: Any, item_id: str) -> None:
     """Discord refused the post, so it is certain that nothing went out: it may be tried again."""
     ref = db.collection(COLLECTION).document(str(item_id))
-    if not getattr(ref.get(), "exists", False):
-        raise AnnouncementError("Not found", 404)
-    ref.update({"postClaimedAt": None})
+    _change(db, ref, lambda _doc: {"postClaimedAt": None})
 
 
 def _started(doc: dict, now: datetime) -> bool:
@@ -396,14 +416,9 @@ def _started(doc: dict, now: datetime) -> bool:
     return last is not None and last <= now
 
 
-def _pending_doc(ref: Any) -> dict:
-    snap = ref.get()
-    if not getattr(snap, "exists", False):
-        raise AnnouncementError("Not found", 404)
-    doc = snap.to_dict() or {}
+def _check_pending(doc: dict) -> None:
     if doc.get("status") != "pending":
         raise AnnouncementError("This announcement has already been handled", 409)
-    return doc
 
 
 def adjust(db: Any, item_id: str, instruction: str, *, adjusted_by: str, text: str | None = None,
@@ -412,7 +427,11 @@ def adjust(db: Any, item_id: str, instruction: str, *, adjusted_by: str, text: s
     any failure the current draft is kept."""
     t = now or _now()
     ref = db.collection(COLLECTION).document(str(item_id))
-    doc = _pending_doc(ref)
+    snap = ref.get()
+    if not getattr(snap, "exists", False):
+        raise AnnouncementError("Not found", 404)
+    doc = snap.to_dict() or {}
+    _check_pending(doc)
     if _started(doc, t):
         raise AnnouncementError("The race has already started", 409)
     wish = (instruction or "").strip()
@@ -435,10 +454,12 @@ def adjust(db: Any, item_id: str, instruction: str, *, adjusted_by: str, text: s
     if len(new) > MAX_TEXT:
         raise AnnouncementError(f"The rewritten text was too long (over {MAX_TEXT} characters). The draft is "
                                 "unchanged: ask for a shorter one.", 422)
-    _pending_doc(ref)  # decided while Claude was writing: leave it alone
-    update = {"draft": new, "model": model, "usage": usage, "adjustedBy": adjusted_by, "lastInstruction": wish}
-    ref.update(update)
-    return {**doc, **update}
+
+    def apply(current: dict) -> dict:
+        _check_pending(current)  # decided while Claude was writing: leave it alone
+        return {"draft": new, "model": model, "usage": usage, "adjustedBy": adjusted_by, "lastInstruction": wish}
+
+    return _change(db, ref, apply)
 
 
 def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | None = None,
@@ -447,13 +468,14 @@ def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | N
     what is posted is always what was on the screen, also if the draft was adjusted meanwhile."""
     t = now or _now()
     ref = db.collection(COLLECTION).document(str(item_id))
-    doc = _pending_doc(ref)
     if action not in ("approve", "edit", "reject"):
         raise AnnouncementError("action must be approve, edit or reject")
-    update: dict = {"decidedBy": decided_by, "decidedAt": t.isoformat()}
-    if action == "reject":
-        update["status"] = "rejected"
-    else:
+
+    def apply(doc: dict) -> dict:
+        _check_pending(doc)
+        decision = {"decidedBy": decided_by, "decidedAt": t.isoformat()}
+        if action == "reject":
+            return {**decision, "status": "rejected"}
         if _started(doc, t):
             raise AnnouncementError("The race has already started, so nothing was posted", 409)
         final = str((text if action == "edit" else text or doc.get("draft")) or "").strip()
@@ -461,6 +483,6 @@ def decide(db: Any, item_id: str, action: str, *, decided_by: str, text: str | N
             raise AnnouncementError("Write the announcement text")
         if len(final) > MAX_TEXT:
             raise AnnouncementError(f"The announcement can be at most {MAX_TEXT} characters")
-        update.update(status="edited" if action == "edit" else "approved", finalText=final)
-    ref.set(update, merge=True)
-    return {**doc, **update}
+        return {**decision, "status": "edited" if action == "edit" else "approved", "finalText": final}
+
+    return _change(db, ref, apply)

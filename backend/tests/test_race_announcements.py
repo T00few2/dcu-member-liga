@@ -126,6 +126,39 @@ def test_a_claimed_day_is_left_alone_until_the_claim_is_stale(db):
     assert len(_items(db, MORNING + timedelta(minutes=11))) == 1
 
 
+@pytest.mark.parametrize("posted", [False, True])
+def test_a_slow_request_never_overwrites_the_draft_that_took_over(db, posted):
+    key = "race_announcements/2026-12-16"
+
+    class Slow(FakeClaude):
+        """While this request waits for Claude, another takes over and an admin approves its draft."""
+
+        def create(self, **kw):
+            later = MORNING + timedelta(minutes=11)
+            assert len(_items(db, later, FakeClaude([_reply("Hurtig, @everyone.")]))) == 1
+            ra.decide(db, "2026-12-16", "approve", decided_by="a", now=later)
+            if posted:
+                ra.claim_post(db, "2026-12-16", later)
+                db.store[key].update(adminMessageId="1", announcementMessageId="2")
+            self.after = dict(db.store[key])
+            return super().create(**kw)
+
+    slow = Slow([_reply("Langsom, @everyone.")])
+    assert _items(db, claude=slow) == []
+    assert db.store[key] == slow.after and slow.after["status"] == "approved"
+    assert "Hurtig" in slow.after["finalText"]
+
+
+def test_a_stale_claim_is_taken_over_by_one_request_only(db):
+    old = {"id": "2026-12-16", "status": "drafting", "createdAt": MORNING.isoformat()}
+    ref = db.collection(ra.COLLECTION).document("2026-12-16")
+    ref.set(old)
+    first, second = ({**old, "createdAt": f"2026-12-16T09:0{n}:00+00:00"} for n in (1, 2))
+    assert ra._claim(db, ref, first, old) is True
+    assert ra._claim(db, ref, second, old) is False  # read the same stale doc a moment later
+    assert db.store["race_announcements/2026-12-16"]["createdAt"] == first["createdAt"]
+
+
 def test_approved_text_is_offered_until_posted_or_started(db):
     _items(db)
     with pytest.raises(ra.AnnouncementError):
