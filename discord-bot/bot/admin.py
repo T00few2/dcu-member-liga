@@ -1,18 +1,20 @@
 """Admin channel: buttons and modals on proposals and reply drafts.
 
-Buttons are persistent `DynamicItem`s (custom_id `dcu:<prop|draft>:<action>:<id>`), so
+Buttons are persistent `DynamicItem`s (custom_id `dcu:<prop|draft|ann|unans>:<action>:<id>`), so
 they keep working after the bot restarts. Only members with the admin role may use them.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 
 from bot import embeds
-from bot.backend import BackendError
+from bot.backend import BackendError, PostUnconfirmed
 
 if TYPE_CHECKING:
     from bot.client import DcuBot
@@ -25,6 +27,10 @@ PROPOSAL_ACTIONS = (("approve", "Approve", discord.ButtonStyle.success),
 DRAFT_ACTIONS = (("send", "Send", discord.ButtonStyle.success),
                  ("edit", "Edit", discord.ButtonStyle.primary),
                  ("reject", "Reject", discord.ButtonStyle.danger))
+ANNOUNCEMENT_ACTIONS = (("approve", "Approve", discord.ButtonStyle.success),
+                        ("adjust", "Adjust", discord.ButtonStyle.primary),
+                        ("edit", "Edit", discord.ButtonStyle.secondary),
+                        ("reject", "Reject", discord.ButtonStyle.danger))
 
 
 def is_admin(member: discord.abc.User, admin_role_id: int) -> bool:
@@ -52,6 +58,13 @@ def draft_view(draft_id: str) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for action, label, style in DRAFT_ACTIONS:
         view.add_item(ActionButton("draft", action, draft_id, label=label, style=style))
+    return view
+
+
+def announcement_view(item_id: str) -> discord.ui.View:
+    view = discord.ui.View(timeout=None)
+    for action, label, style in ANNOUNCEMENT_ACTIONS:
+        view.add_item(ActionButton("ann", action, item_id, label=label, style=style))
     return view
 
 
@@ -143,6 +156,72 @@ class DraftEditModal(discord.ui.Modal, title="Edit the reply"):
         await _finish(interaction, "edited")
 
 
+async def decide_announcement(bot: "DcuBot", interaction: discord.Interaction, item_id: str, action: str,
+                              text: str | None = None) -> None:
+    """Store the decision and post the approved text right away. The interaction is already deferred."""
+    try:
+        result = await bot.backend.decide_announcement(item_id, action, who(interaction.user), text=text)
+    except BackendError as e:
+        await _fail(interaction, e.message)
+        return
+    await _finish(interaction, result.get("status") or action)
+    if action == "reject":
+        return
+    try:
+        await bot.post_announcement(item_id, result.get("finalText") or "")
+    except PostUnconfirmed as e:
+        logger.warning("announcement %s unconfirmed: %s", item_id, e)
+        await _fail(interaction, embeds.unconfirmed_text(bot.config.announcement_channel_id))
+    except (BackendError, discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError) as e:
+        logger.warning("announcement %s not posted yet: %s", item_id, e)
+        await _fail(interaction, f"Approved, but posting in <#{bot.config.announcement_channel_id}> failed ({e}). "
+                                 "I retry every minute until the race starts. Check that I may view the channel "
+                                 "and send messages there.")
+
+
+class AnnouncementAdjustModal(discord.ui.Modal, title="Adjust the draft"):
+    """The admin says what to change; Claude rewrites the draft in place. Nothing is posted."""
+
+    def __init__(self, bot: "DcuBot", item_id: str, draft_text: str):
+        super().__init__()
+        self.bot, self.item_id, self.draft_text = bot, item_id, draft_text
+        self.instruction = discord.ui.TextInput(label="What should be changed?", max_length=1000,
+                                                placeholder="Kortere, og nævn at det er sidste løb før jul",
+                                                style=discord.TextStyle.paragraph)
+        self.add_item(self.instruction)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await interaction.followup.send("Rewriting… the draft is updated in a moment.", ephemeral=True)
+        try:
+            item = await self.bot.backend.adjust_announcement(self.item_id, self.instruction.value,
+                                                              who(interaction.user), self.draft_text)
+        except BackendError as e:
+            await _fail(interaction, e.message)
+            return
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            logger.warning("adjusting announcement %s failed: %s", self.item_id, e)
+            await _fail(interaction, "No answer from the backend. The draft is unchanged: try again, or use Edit.")
+            return
+        await interaction.edit_original_response(
+            embed=embeds.announcement_embed(item, self.bot.config.announcement_channel_id),
+            view=announcement_view(self.item_id))
+
+
+class AnnouncementEditModal(discord.ui.Modal, title="Edit and post"):
+    def __init__(self, bot: "DcuBot", item_id: str, draft_text: str):
+        super().__init__()
+        self.bot, self.item_id = bot, item_id
+        self.text = discord.ui.TextInput(label="Posted as soon as you submit",
+                                         default=draft_text[:embeds.ANNOUNCEMENT_MAX],
+                                         max_length=embeds.ANNOUNCEMENT_MAX, style=discord.TextStyle.paragraph)
+        self.add_item(self.text)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        await decide_announcement(self.bot, interaction, self.item_id, "edit", self.text.value)
+
+
 def _embed_field(message: discord.Message | None, name: str) -> str:
     for embed in (message.embeds if message else []):
         for field in embed.fields:
@@ -162,7 +241,7 @@ def post_divisions(message: discord.Message | None) -> list[str]:
     return [d.strip().replace("\\.", ".") for d in text.split(",") if d.strip()]
 
 
-TEMPLATE = r"dcu:(?P<kind>prop|draft|unans):(?P<action>[a-z]+):(?P<id>[0-9a-zA-Z_-]+)"
+TEMPLATE = r"dcu:(?P<kind>prop|draft|unans|ann):(?P<action>[a-z]+):(?P<id>[0-9a-zA-Z_-]+)"
 
 
 class ActionButton(discord.ui.DynamicItem[discord.ui.Button], template=TEMPLATE):
@@ -194,7 +273,16 @@ class ActionButton(discord.ui.DynamicItem[discord.ui.Button], template=TEMPLATE)
             await interaction.response.send_modal(
                 DraftEditModal(bot, self.item_id, _embed_description(interaction.message)))
             return
+        if self.kind == "ann" and self.action in ("edit", "adjust"):
+            modal = AnnouncementEditModal if self.action == "edit" else AnnouncementAdjustModal
+            await interaction.response.send_modal(modal(bot, self.item_id, _embed_description(interaction.message)))
+            return
         await interaction.response.defer()
+        if self.kind == "ann":
+            # Approve sends the text shown on the post: exactly that is posted.
+            shown = _embed_description(interaction.message) if self.action == "approve" else None
+            await decide_announcement(bot, interaction, self.item_id, self.action, shown)
+            return
         try:
             if self.kind == "unans":
                 await bot.backend.resolve_unanswered(self.item_id, who(interaction.user))

@@ -9,6 +9,9 @@ Admin channel: every `poll_seconds` the bot asks the backend what to post or del
 (`/bot/pending`: proposals, reply drafts and questions the bot could not answer) and
 acknowledges each item (`/bot/ack`) so nothing is sent twice.
 
+Announcement channel: on a race day the backend drafts a post; an admin approves, edits or
+rejects it in the admin channel, and only then is it posted in the announcement channel.
+
 Admin chat: an admin who mentions the bot in the admin channel gets a thread where they can
 talk with the division agent (`/bot/admin/ask`): why a rider is in a division, which division
 the agent suggests, and "move X to Y". A move comes back as a proposal, posted in the thread
@@ -22,10 +25,11 @@ import asyncio
 import logging
 import re
 
+import aiohttp
 import discord
 
 from bot import admin, embeds
-from bot.backend import Backend, BackendError
+from bot.backend import Backend, BackendError, PostUnconfirmed
 from bot.config import Config
 
 logger = logging.getLogger(__name__)
@@ -68,6 +72,8 @@ class DcuBot(discord.Client):
         self.backend = backend or Backend(config.backend_url, config.shared_secret)
         self.divisions: dict[str, list[str]] = {}  # proposal id -> division names (for Edit)
         self.known_divisions: list[str] = []
+        self._announced: dict[str, int] = {}  # announcement id -> posted message id
+        self._announce_lock = asyncio.Lock()
         self._poller: asyncio.Task | None = None
 
     async def setup_hook(self) -> None:
@@ -249,6 +255,36 @@ class DcuBot(discord.Client):
                 logger.warning("relay item %s/%s failed: %s", item.get("kind"), item.get("id"), exc)
         return done
 
+    async def post_announcement(self, item_id: str, text: str, *, claimed: bool = False) -> None:
+        """Post an approved announcement at most once: it pings everyone. The claim is stored in the
+        backend before sending, so a restarted bot never repeats a post whose acknowledgement was
+        lost (`claimed`). Raises `PostUnconfirmed` when the post may be out; other errors mean it isn't.
+        Once it is posted, a failed acknowledgement is only logged: the relay retries it."""
+        async with self._announce_lock:
+            if item_id not in self._announced:
+                if claimed:
+                    raise PostUnconfirmed("an earlier attempt was never confirmed")
+                channel_id = self.config.announcement_channel_id
+                channel = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
+                # @everyone in the approved text pings (the bot needs Discord's "Mention Everyone"
+                # permission there); role and user mentions never do.
+                mentions = discord.AllowedMentions(everyone=True, users=False, roles=False)
+                await self.backend.claim_announcement(item_id)
+                try:
+                    msg = await channel.send(text, allowed_mentions=mentions)
+                except discord.HTTPException as e:
+                    if e.status >= 500:
+                        raise PostUnconfirmed(str(e)) from e
+                    await self.backend.release_announcement(item_id)  # refused: certainly not posted
+                    raise
+                except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+                    raise PostUnconfirmed(str(e) or type(e).__name__) from e
+                self._announced[item_id] = msg.id
+            try:
+                await self.backend.ack("announcement", item_id, self._announced[item_id])
+            except (BackendError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                logger.warning("ack of announcement %s failed, retrying later: %s", item_id, e)
+
     async def _handle(self, item: dict, admin_channel) -> bool:
         kind, item_id = item.get("kind"), str(item.get("id"))
         if kind == "proposal":
@@ -269,6 +305,18 @@ class DcuBot(discord.Client):
             for part in split_message(item.get("text") or ""):
                 await thread.send(part)
             await self.backend.ack(kind, item_id)
+        elif kind == "announcement_draft":
+            msg = await admin_channel.send(
+                embed=embeds.announcement_embed(item.get("announcement") or {}, self.config.announcement_channel_id),
+                view=admin.announcement_view(item_id))
+            await self.backend.ack(kind, item_id, msg.id)
+        elif kind == "announcement":
+            try:
+                await self.post_announcement(item_id, item.get("text") or "", claimed=bool(item.get("claimed")))
+            except PostUnconfirmed as e:
+                logger.warning("announcement %s unconfirmed: %s", item_id, e)
+                await admin_channel.send(embeds.unconfirmed_text(self.config.announcement_channel_id))
+                await self.backend.ack("announcement_unconfirmed", item_id)
         elif kind == "unanswered":
             u = item.get("unanswered") or {}
             guild = getattr(getattr(admin_channel, "guild", None), "id", None)

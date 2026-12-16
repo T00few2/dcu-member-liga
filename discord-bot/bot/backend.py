@@ -13,6 +13,10 @@ class BackendError(Exception):
         self.status = status
 
 
+class PostUnconfirmed(Exception):
+    """The announcement may or may not be out; it must not be sent again."""
+
+
 class Backend:
     def __init__(self, base_url: str, secret: str, session: aiohttp.ClientSession | None = None):
         self.base_url = base_url.rstrip("/")
@@ -71,6 +75,21 @@ class Backend:
     async def decide_reply(self, draft_id: str, action: str, discord_user: str, text: str | None = None) -> dict:
         return (await self._call("POST", f"/bot/replies/{draft_id}/decision", {
             "action": action, "text": text, "discordUser": discord_user})).get("draft") or {}
+
+    async def decide_announcement(self, item_id: str, action: str, discord_user: str,
+                                  text: str | None = None) -> dict:
+        return (await self._call("POST", f"/bot/announcements/{item_id}/decision", {
+            "action": action, "text": text, "discordUser": discord_user})).get("announcement") or {}
+
+    async def adjust_announcement(self, item_id: str, instruction: str, discord_user: str, text: str) -> dict:
+        return (await self._call("POST", f"/bot/announcements/{item_id}/adjust", {
+            "instruction": instruction, "text": text, "discordUser": discord_user})).get("announcement") or {}
+
+    async def claim_announcement(self, item_id: str) -> None:
+        await self._call("POST", f"/bot/announcements/{item_id}/claim")
+
+    async def release_announcement(self, item_id: str) -> None:
+        await self._call("POST", f"/bot/announcements/{item_id}/release")
 
     async def resolve_unanswered(self, item_id: str, discord_user: str) -> dict:
         return (await self._call("POST", f"/bot/unanswered/{item_id}/resolve", {

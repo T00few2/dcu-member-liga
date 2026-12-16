@@ -1175,6 +1175,28 @@
       "createdAt": "2026-11-05T09:00:00+00:00"
     }
   ],
+  "race_announcements": [
+    {
+      "_id": "2026-05-20",
+      "id": "2026-05-20",
+      "title": "The Climb",
+      "raceIds": ["race_doc_example_001"],
+      "lastStartAt": "2026-05-20T17:00:00+00:00",
+      "status": "approved",
+      "draft": "🚴 **Løbsdag – onsdag den 20. maj**",
+      "finalText": "🚴 **Løbsdag – onsdag den 20. maj**",
+      "model": "claude-haiku-5-5",
+      "usage": { "inputTokens": 900, "outputTokens": 300 },
+      "createdAt": "2026-05-20T07:00:00+00:00",
+      "decidedAt": "2026-05-20T08:15:00+00:00",
+      "decidedBy": "discord:Admin",
+      "adminMessageId": "100000000000000040",
+      "adjustedBy": "discord:Admin",
+      "lastInstruction": "Gør den kortere",
+      "postClaimedAt": "2026-05-20T08:15:01+00:00",
+      "announcementMessageId": "100000000000000050"
+    }
+  ],
   "bot_unanswered_questions": [
     {
       "_id": "example_unanswered",

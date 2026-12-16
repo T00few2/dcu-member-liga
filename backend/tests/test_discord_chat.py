@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
+from google.api_core.exceptions import AlreadyExists
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -23,6 +24,8 @@ from tests.test_admin_predictor_routes import FakeSnap  # noqa: E402
 from tests.test_division_agent import CATS, MODEL, TRAINING, _target  # noqa: E402
 
 DELETE = object()
+OPS = {"==": lambda a, b: a == b, ">=": lambda a, b: a is not None and a >= b,
+       "<": lambda a, b: a is not None and a < b}
 
 
 class Doc:
@@ -41,6 +44,14 @@ class Doc:
             self.store[self.path] = _deep_merge(self.store[self.path], data)
         else:
             self.store[self.path] = dict(data)
+
+    def create(self, data):
+        if self.path in self.store:
+            raise AlreadyExists(self.path)
+        self.store[self.path] = dict(data)
+
+    def collection(self, name):
+        return Collection(self.store, f"{self.path}/{name}")
 
     def update(self, fields):
         doc = self.store[self.path]
@@ -73,7 +84,7 @@ class Collection:
         return Doc(self.store, f"{self.name}/{doc_id}")
 
     def where(self, field, op, value):
-        return Collection(self.store, self.name, self.filters + ((field, value),))
+        return Collection(self.store, self.name, self.filters + ((field, op, value),))
 
     def limit(self, _n):
         return self
@@ -84,7 +95,7 @@ class Collection:
         for k, v in self.store.items():
             if not k.startswith(prefix) or "/" in k[len(prefix):]:
                 continue
-            if all(_get(v, f) == val for f, val in self.filters):
+            if all(OPS[op](_get(v, f), val) for f, op, val in self.filters):
                 out.append(FakeSnap(v, k[len(prefix):]))
         return out
 

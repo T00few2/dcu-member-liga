@@ -7,6 +7,9 @@ from dataclasses import dataclass
 REQUIRED = ("DISCORD_BOT_TOKEN", "HELP_CHANNEL_ID", "ADMIN_CHANNEL_ID", "ADMIN_ROLE_ID",
             "BACKEND_URL", "BOT_SHARED_SECRET")
 
+# DCU E-serien's public announcement channel (not secret); override with ANNOUNCEMENT_CHANNEL_ID.
+ANNOUNCEMENT_CHANNEL_ID = 1568569640916090920
+
 
 @dataclass(frozen=True)
 class Config:
@@ -17,6 +20,7 @@ class Config:
     backend_url: str
     shared_secret: str
     poll_seconds: int = 60
+    announcement_channel_id: int = ANNOUNCEMENT_CHANNEL_ID
 
 
 def load(env: dict | None = None) -> Config:
@@ -32,4 +36,5 @@ def load(env: dict | None = None) -> Config:
         backend_url=env["BACKEND_URL"].rstrip("/"),
         shared_secret=env["BOT_SHARED_SECRET"],
         poll_seconds=int(env.get("POLL_SECONDS") or 60),
+        announcement_channel_id=int(env.get("ANNOUNCEMENT_CHANNEL_ID") or ANNOUNCEMENT_CHANNEL_ID),
     )

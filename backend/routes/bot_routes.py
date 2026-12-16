@@ -6,6 +6,9 @@
   admin-channel posts to update because they were decided on the admin page.
 - `POST /bot/ack`: mark an item as posted / delivered so it is never sent twice.
 - `POST /bot/proposals/<id>/decision`, `POST /bot/replies/<id>/decision`: admin buttons.
+- `POST /bot/announcements/<id>/decision`: approve / edit / reject the race-day post.
+- `POST /bot/announcements/<id>/adjust`: Claude rewrites the draft as an admin asks; nothing is posted.
+- `POST /bot/announcements/<id>/claim`, `.../release`: take the public post once, before sending it.
 - `POST /bot/unanswered/<id>/resolve`: an admin marks an unanswered question as solved.
 - `POST /bot/admin/ask`: an admin talks with the division agent in the admin channel
   (why a rider is in a division, what the agent suggests, prepare a move).
@@ -21,6 +24,7 @@ from authz import AuthzError, require_bot
 from extensions import db
 from routes.integration import integration_bp
 from services import predictor_service as ps
+from services import race_announcements
 from services import velo_predictor as vp
 from services.division_agent import admin_chat, chat, proposals
 from services.division_agent import league_tools as lt
@@ -152,6 +156,10 @@ def pending_items(db, now: datetime | None = None) -> list[dict]:
         elif u.get("status") == "resolved" and d.get("adminMessageId") and not d.get("adminUpdated"):
             items.append({"kind": "unanswered_resolved", "id": uid, "messageId": d["adminMessageId"],
                           "resolvedBy": u.get("resolvedBy"), "note": u.get("note")})
+    try:
+        items.extend(race_announcements.pending_items(db, t))
+    except Exception as e:  # the race-day post must never block the other items
+        logger.error("bot: race announcement failed: %s", e)
     return items
 
 
@@ -200,6 +208,9 @@ ACK_FIELDS = {
     "reply": (chat.DRAFTS, "delivered"),
     "unanswered": (lt.UNANSWERED, "discord.adminMessageId"),
     "unanswered_resolved": (lt.UNANSWERED, "discord.adminUpdated"),
+    "announcement_draft": (race_announcements.COLLECTION, "adminMessageId"),
+    "announcement": (race_announcements.COLLECTION, "announcementMessageId"),
+    "announcement_unconfirmed": (race_announcements.COLLECTION, "unconfirmedNotified"),
 }
 
 
@@ -272,6 +283,63 @@ def bot_reply_decision(draft_id: str):
         return jsonify({"message": "Not found"}), 404
     except ValueError as e:
         return jsonify({"message": str(e)}), 400
+
+
+@integration_bp.route("/bot/announcements/<item_id>/decision", methods=["POST"])
+def bot_announcement_decision(item_id: str):
+    """The bot checks the admin role before calling this, and posts the returned `finalText`."""
+    err = _bot()
+    if err:
+        return err
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+    body = request.get_json(silent=True) or {}
+    try:
+        item = race_announcements.decide(db, item_id, str(body.get("action") or ""), decided_by=_who(body),
+                                         text=body.get("text") if isinstance(body.get("text"), str) else None)
+        return jsonify({"announcement": item}), 200
+    except race_announcements.AnnouncementError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception as e:
+        logger.error("bot_announcement_decision error: %s", e)
+        return jsonify({"message": "Something went wrong"}), 500
+
+
+@integration_bp.route("/bot/announcements/<item_id>/adjust", methods=["POST"])
+def bot_announcement_adjust(item_id: str):
+    """The bot checks the admin role before calling this."""
+    err = _bot()
+    if err:
+        return err
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+    body = request.get_json(silent=True) or {}
+    try:
+        item = race_announcements.adjust(db, item_id, str(body.get("instruction") or ""), adjusted_by=_who(body),
+                                         text=body.get("text") if isinstance(body.get("text"), str) else None)
+        return jsonify({"announcement": {k: item.get(k) for k in ("id", "title", "draft")}}), 200
+    except race_announcements.AnnouncementError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception as e:
+        logger.error("bot_announcement_adjust error: %s", e)
+        return jsonify({"message": "Something went wrong"}), 500
+
+
+@integration_bp.route("/bot/announcements/<item_id>/<any(claim, release):step>", methods=["POST"])
+def bot_announcement_post_claim(item_id: str, step: str):
+    err = _bot()
+    if err:
+        return err
+    if not db:
+        return jsonify({"error": "DB not available"}), 500
+    try:
+        (race_announcements.claim_post if step == "claim" else race_announcements.release_post)(db, item_id)
+        return jsonify({"ok": True}), 200
+    except race_announcements.AnnouncementError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception as e:
+        logger.error("bot_announcement_post_claim error: %s", e)
+        return jsonify({"message": "Something went wrong"}), 500
 
 
 @integration_bp.route("/bot/unanswered/<item_id>/resolve", methods=["POST"])
