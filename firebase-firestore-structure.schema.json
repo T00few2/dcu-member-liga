@@ -2054,6 +2054,13 @@
         "userId": {
           "type": "string"
         },
+        "otherUserIds": {
+          "type": "array",
+          "description": "Other Zwift user IDs whose webhook named this activity and whose token could read it. Absent for almost every activity.",
+          "items": {
+            "type": "string"
+          }
+        },
         "source": {
           "type": "string"
         },

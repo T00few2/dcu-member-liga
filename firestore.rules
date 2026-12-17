@@ -23,11 +23,10 @@ service cloud.firestore {
 
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if request.auth != null
-                      && request.resource.data.uid == request.auth.uid;
-        allow update: if request.auth.token.admin == true;
-        allow delete: if request.auth.token.admin == true
-                      || request.auth.uid == resource.data.uid;
+        // Riders write, report and delete through the backend (/posts/{postId}/comments), which
+        // sets the author and keeps commentCount right.
+        allow create: if false;
+        allow update, delete: if isAdmin();
       }
 
       // Written only by the backend (POST /posts/{postId}/reactions); a user may read their own.

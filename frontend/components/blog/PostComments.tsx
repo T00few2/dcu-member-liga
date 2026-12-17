@@ -126,13 +126,23 @@ export default function PostComments({ postId }: { postId: string }) {
     };
 
     const handleDelete = async (commentId: string) => {
-        await deleteComment(postId, commentId);
-        await loadComments(postId);
+        setSubmitError('');
+        try {
+            await deleteComment(postId, commentId);
+            await loadComments(postId);
+        } catch {
+            setSubmitError('Kunne ikke slette kommentaren. Prøv igen.');
+        }
     };
 
     const handleReport = async (commentId: string) => {
-        await reportComment(postId, commentId);
-        await loadComments(postId);
+        setSubmitError('');
+        try {
+            await reportComment(postId, commentId);
+            await loadComments(postId);
+        } catch {
+            setSubmitError('Kunne ikke rapportere kommentaren. Prøv igen.');
+        }
     };
 
     const topLevelComments = comments.filter(c => !c.parentId);
