@@ -27,7 +27,10 @@ def app(env, monkeypatch):  # noqa: F811
             ref.set(data, merge=merge)
 
     env.db.transaction = lambda: Transaction()
-    monkeypatch.setattr(firestore, "transactional", lambda fn: fn)
+    # Replace the route module's reference, never the shared firestore module: other test files
+    # stub that one, and patching a stub's attribute breaks it for them.
+    monkeypatch.setattr(profile_routes, "firestore", SimpleNamespace(
+        transactional=lambda fn: fn, SERVER_TIMESTAMP=firestore.SERVER_TIMESTAMP))
     verify = lambda _r: {"uid": session["uid"], "email": session["email"]}  # noqa: E731
     monkeypatch.setattr(integration, "verify_user_token", verify)
     monkeypatch.setattr(profile_routes, "verify_user_token", verify)
