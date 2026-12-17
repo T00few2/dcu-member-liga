@@ -140,8 +140,9 @@ def get_public_member_count():
         cached_at = float(_member_count_cache["at"] or 0)
         if cached is not None and now - cached_at < 300:
             return jsonify({"memberCount": cached}), 200
-        docs = db.collection("users").where("registration.status", "==", "complete").stream()
-        count = sum(1 for _ in docs)
+        # Firestore counts; reading the documents would cost one read per member.
+        query = db.collection("users").where("registration.status", "==", "complete")
+        count = int(query.count().get()[0][0].value)
         _member_count_cache["value"] = count
         _member_count_cache["at"] = now
         return jsonify({"memberCount": count}), 200

@@ -121,7 +121,7 @@
     },
     "predictor_observations": {
       "type": "array",
-      "description": "Admin-only. Point-in-time training data from league races, one doc per finalized race (doc id = race id): per rider the performance vELO of that race next to the power, weight and vELO known before the race started. Built by the predictor worker; rebuilt daily while riders still wait for Strava history.",
+      "description": "Admin-only. Point-in-time training data from league races, one doc per finalized race (doc id = race id): per rider the performance vELO of that race next to the power, weight and vELO known before the race started. Built by the predictor worker; rebuilt every 6 hours while riders still wait for Strava history. The riders field is excluded from indexing (firestore.indexes.json): a full race has more index entries than Firestore allows per document.",
       "items": { "$ref": "#/$defs/predictorObservationDoc" }
     },
     "predictor_settings": {
@@ -142,7 +142,8 @@
           "noPowerData": { "type": "integer" },
           "failed": { "type": "integer" },
           "failedDownloads": { "type": "integer", "description": "Ride downloads Strava refused or failed in this run; the run stops and those rides are fetched again later" },
-          "rateLimited": { "type": "boolean", "description": "Stopped because the Strava budget (75% of the limits) was reached, or because ride downloads failed" }
+          "rateLimited": { "type": "boolean", "description": "Stopped because the Strava budget (75% of the limits) was reached, or because ride downloads failed" },
+          "remaining": { "type": "integer", "description": "Riders still waiting for a fetch after this run. 0 lets scheduled calls rest for about an hour" }
         }
       }
     },
@@ -2891,7 +2892,8 @@
         "raceId": { "type": "string" },
         "raceStart": { "type": "string", "format": "date-time" },
         "builtAt": { "type": "string", "format": "date-time" },
-        "pending": { "type": "integer", "description": "Riders with Strava whose stored ride history did not cover every window yet; the race is rebuilt daily until 0" },
+        "pending": { "type": "integer", "description": "Riders with Strava whose stored ride history did not cover every window yet; the race is rebuilt every 6 hours until 0" },
+        "failedAt": { "type": "string", "format": "date-time", "description": "Last failed build or save; the race is tried again 6 hours later. Removed by the next successful build. A race whose first build failed has only raceId and failedAt" },
         "riders": {
           "type": "object",
           "description": "zwiftId -> observation (finishers with a performance vELO only)",

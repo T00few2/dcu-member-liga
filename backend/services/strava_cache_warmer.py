@@ -46,6 +46,9 @@ RETRY_EMPTY_AFTER_DAYS = 7
 # The history is "long enough" when it reaches within this many days of what is asked for
 # (the asked-for start moves one day further back every day).
 HISTORY_SLACK_DAYS = 14
+# With nobody left to fetch, scheduled calls rest this long: finding out that there is
+# nothing to do reads every rider and every curve.
+IDLE_MINUTES = 55
 
 
 def _is_fresh(entry: dict | None, now: datetime, max_age_days: int) -> bool:
@@ -370,6 +373,7 @@ def _warm(
             "failed": len(failed),
             "failedDownloads": failed_downloads,
             "rateLimited": rate_limited,
+            "remaining": remaining,
         })
     except Exception as exc:
         logger.warning("could not store last warm-up summary: %s", exc)
@@ -396,6 +400,16 @@ def strava_usage(db: Any) -> dict:
         stored = {}
     usage = strava_rate.current_usage(strava_rate.combined(stored))
     return {**usage, "cacheBudgetFraction": BUDGET_FRACTION}
+
+
+def is_idle(db: Any, now: datetime | None = None) -> bool:
+    """True while a scheduled call can be skipped: the last run left nobody to fetch and
+    was less than `IDLE_MINUTES` ago."""
+    last = last_warm(db) or {}
+    at = _parse_iso(last.get("at"))
+    if at is None or last.get("remaining") != 0 or last.get("failed") or last.get("failedDownloads"):
+        return False
+    return (now or datetime.now(timezone.utc)) - at < timedelta(minutes=IDLE_MINUTES)
 
 
 def last_warm(db: Any) -> dict | None:

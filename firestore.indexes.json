@@ -11,6 +11,11 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "predictor_observations",
+      "fieldPath": "riders",
+      "indexes": []
+    },
+    {
       "collectionGroup": "dr_verifications",
       "fieldPath": "zwiftId",
       "indexes": [

@@ -145,6 +145,42 @@ def test_scheduler_token_can_warm(client, monkeypatch):
     assert "zwiftId" not in res.get_data(as_text=True)  # scheduler logs are public: counts only
 
 
+def test_scheduled_calls_rest_when_nobody_is_left_to_fetch(client, monkeypatch):
+    from authz import AuthzError
+
+    reads = MagicMock(side_effect=lambda _db: [_rider(i) for i in range(3)])
+    monkeypatch.setattr(ps, "load_participants", reads)
+    monkeypatch.setattr(routes, "require_scheduler", lambda _req: None)
+    url = "/admin/predictor/strava-cache/warm"
+    assert client.post(url, json={}).get_json()["remaining"] == 0
+    before = reads.call_count
+    assert client.post(url, json={}).get_json() == {"idle": True, "warmed": 0, "rateLimited": False}
+    assert reads.call_count == before  # no rider was read
+
+    def deny(_req):
+        raise AuthzError("Forbidden", 403)
+
+    monkeypatch.setattr(routes, "require_scheduler", deny)  # an admin's "Fetch now" always looks
+    monkeypatch.setattr(routes, "require_admin", lambda _req: {"admin": True})
+    assert "idle" not in client.post(url, json={}).get_json()
+    assert reads.call_count > before
+
+
+@pytest.mark.parametrize("last, idle", [
+    ({"remaining": 0}, True),
+    ({"remaining": 3}, False),
+    ({}, False),                                  # written before `remaining` existed
+    ({"remaining": 0, "failed": 1}, False),
+    ({"remaining": 0, "failedDownloads": 2}, False),
+])
+def test_is_idle(last, idle):
+    db = FakeDb()
+    assert warmer.is_idle(db, NOW) is False       # never run
+    db.store["strava_cache_warm/last"] = {"at": NOW.isoformat(), **last}
+    assert warmer.is_idle(db, NOW + timedelta(minutes=15)) is idle
+    assert warmer.is_idle(db, NOW + timedelta(minutes=60)) is False
+
+
 def test_warm_without_scheduler_token_needs_admin(client, monkeypatch):
     from authz import AuthzError
 
