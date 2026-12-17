@@ -4,10 +4,12 @@ Firestore is the roster. Zwift batch-register/unregister is write-only.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
 import pytz
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from extensions import db, get_zwift_service
 from services.results.special_races import (
@@ -807,20 +809,27 @@ def _signup_race_id(doc, data: dict[str, Any]) -> str:
         return ""
 
 
+def _count_active_signups(race_id: str) -> int:
+    query = _signups_col(race_id).where(
+        filter=FieldFilter("status", "in", [SIGNUP_PENDING, SIGNUP_REGISTERED])
+    )
+    return int(query.count().get()[0][0].value)
+
+
 def count_signups_by_race() -> dict[str, int]:
-    """Active (pending + registered) signup counts keyed by race id."""
+    """Active (pending + registered) signup counts keyed by race id.
+
+    Firestore does the counting: about two reads per race, instead of one for every
+    signup of the season. This is called on every visit to the race calendar.
+    """
     if not db:
         raise SignupError("DB not available", 500)
-    counts: dict[str, int] = {}
-    for doc in db.collection_group("signups").stream():
-        data = doc.to_dict() or {}
-        if str(data.get("status") or "") not in {SIGNUP_PENDING, SIGNUP_REGISTERED}:
-            continue
-        race_id = _signup_race_id(doc, data)
-        if not race_id:
-            continue
-        counts[race_id] = counts.get(race_id, 0) + 1
-    return counts
+    race_ids = [str(doc.id) for doc in db.collection("races").select([]).stream()]
+    if not race_ids:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(8, len(race_ids))) as pool:
+        counts = dict(zip(race_ids, pool.map(_count_active_signups, race_ids)))
+    return {race_id: n for race_id, n in counts.items() if n}
 
 
 def _has_pending_or_failed(race_id: str) -> bool:

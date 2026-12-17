@@ -6,6 +6,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from services import league_performance as lp  # noqa: E402
@@ -406,6 +408,41 @@ def test_a_new_league_race_reopens_a_rider():
     assert first != more
     no_races = {**_rider(3), "league": None}
     assert "leagueRaces" not in str(evidence.fingerprint(_evidence(no_races, "Gold", reasons=("few_rides",))))
+
+
+def test_a_failed_race_waits_before_the_next_try_and_never_holds_up_the_others(monkeypatch):
+    db = FakeDb()
+    now = RACE_START + timedelta(days=30)
+    old = (now - timedelta(days=3)).isoformat()
+    kept = {"1": {"zwiftId": "1"}}
+    db.store["predictor_observations/r1"] = {"raceId": "r1", "builtAt": old, "pending": 4, "riders": kept}
+    db.store["predictor_observations/r2"] = {"raceId": "r2", "builtAt": old, "pending": 2, "riders": {}}
+    races = [(_race("r1"), RACE_START), (_race("r2"), RACE_START), (_race("r3"), RACE_START)]
+    build = po.build_race
+
+    def failing(race, *args):
+        if race["id"] in ("r1", "r3"):
+            raise RuntimeError("too many index entries")
+        return build(race, *args)
+
+    monkeypatch.setattr(po, "build_race", failing)
+    for _ in ("r3 (never built) first", "then r1"):
+        with pytest.raises(RuntimeError):
+            po.refresh_next(db, races, [], now=now)
+    stored = db.store["predictor_observations/r1"]
+    assert stored["riders"] == kept and stored["builtAt"] == old      # the earlier data stays
+    assert po.refresh_next(db, races, [], now=now) == "r2"            # the others still get their turn
+    loader = MagicMock(return_value=[])
+    assert po.refresh_next(db, races, loader, now=now + timedelta(hours=5)) is None
+    loader.assert_not_called()                                        # waiting costs no rider reads
+    # A race that only has a failure is not counted as built.
+    assert po.progress(db, races, now)["racesBuilt"] == 2
+
+    monkeypatch.setattr(po, "build_race", build)
+    later = now + timedelta(hours=6)
+    assert [po.refresh_next(db, races, [], now=later) for _ in range(3)] == ["r3", "r1", None]
+    assert "failedAt" not in db.store["predictor_observations/r1"]
+    assert "failedAt" not in db.store["predictor_observations/r3"]
 
 
 def test_idle_upkeep_reads_no_riders():

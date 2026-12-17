@@ -30,6 +30,9 @@ COLLECTION = "predictor_observations"
 # A race with riders still waiting for Strava history is rebuilt at most this often (the
 # backfill fetches about 40 riders an hour, so a day was a long wait for the admin page).
 REBUILD_AFTER_HOURS = 6
+# After a failed build or save, the race waits this long before the next try. Without it the
+# worker would redo a minute of work every 5 minutes for as long as the error lasts.
+RETRY_AFTER_FAILURE_HOURS = 6
 CURVE_KEYS = ("curve", "curveIndoor", "curveOutdoor", "curveOutdoorRace")
 COUNT_KEYS = ("activityCount", "indoorCount", "outdoorCount", "outdoorRaceCount")
 
@@ -126,7 +129,8 @@ def progress(db: Any, races: list[tuple[dict, datetime | None]], now: datetime |
     observations, observations stored, those with Strava power known before the race, and
     riders with Strava still waiting for their ride history."""
     now = now or datetime.now(timezone.utc)
-    docs = [snap.to_dict() or {} for snap in db.collection(COLLECTION).stream()]
+    docs = [d for d in (snap.to_dict() or {} for snap in db.collection(COLLECTION).stream())
+            if d.get("builtAt")]  # a race whose first build failed only has `failedAt`
     riders = [r for d in docs for r in (d.get("riders") or {}).values() if isinstance(r, dict)]
     waiting = {r.get("zwiftId") for r in riders if r.get("stravaPending")}
     # Per rider: any result with Strava power from before the race, any still waiting.
@@ -159,17 +163,22 @@ def next_race(
     db: Any, races: list[tuple[dict, datetime | None]], now: datetime,
 ) -> tuple[dict, datetime] | None:
     """The next race to build: a finalized one without observations, else one whose riders
-    were still waiting for Strava history a day ago. None when all are done."""
+    were still waiting for Strava history at the last build (see `REBUILD_AFTER_HOURS`).
+    A race that failed recently is passed over, so it never holds up the others. None when
+    all are done."""
     collection = db.collection(COLLECTION)
-    # Only the two small fields are needed here; the rider maps are large.
-    query = collection.select(["builtAt", "pending"]) if hasattr(collection, "select") else collection
+    # Only the small fields are needed here; the rider maps are large.
+    query = collection.select(["builtAt", "pending", "failedAt"]) if hasattr(collection, "select") else collection
     existing = {str(snap.id): (snap.to_dict() or {}) for snap in query.stream()}
     todo = None
     for race, start in races:
         if start is None or start >= now or not lp.is_finalized(race):
             continue
-        have = existing.get(str(race.get("id")))
-        if have is None:
+        have = existing.get(str(race.get("id"))) or {}
+        failed = strava_efforts.parse_iso(have.get("failedAt"))
+        if failed is not None and now - failed < timedelta(hours=RETRY_AFTER_FAILURE_HOURS):
+            continue
+        if not have.get("builtAt"):
             todo = (race, start)
             break
         built = strava_efforts.parse_iso(have.get("builtAt"))
@@ -187,12 +196,27 @@ def refresh_next(
 ) -> str | None:
     """Build and store the observations of one race (see `next_race`). Returns the race id,
     or None when nothing is due. `participants` may be a function, called only when a race
-    is built, so an idle call reads no rider documents."""
+    is built, so an idle call reads no rider documents.
+
+    When the build or the save fails, the time is stored as `failedAt` (earlier observations
+    are kept) and the error is raised again."""
     now = now or datetime.now(timezone.utc)
     todo = next_race(db, races, now)
     if todo is None:
         return None
     race, start = todo
+    ref = db.collection(COLLECTION).document(str(race.get("id")))
+    try:
+        ref.set(_build(db, race, start, participants, now))
+    except Exception:
+        ref.set({"raceId": str(race.get("id")), "failedAt": now.isoformat()}, merge=True)
+        raise
+    return str(race.get("id"))
+
+
+def _build(
+    db: Any, race: dict, start: datetime, participants: list[dict] | Callable[[], list[dict]], now: datetime,
+) -> dict:
     if callable(participants):
         participants = participants()
     cache: dict[str, dict] = {}
@@ -203,6 +227,4 @@ def refresh_next(
         return cache[doc_id]
 
     by_id = {str(p.get("zwiftId")): p for p in participants if p.get("zwiftId")}
-    doc = build_race(race, start, by_id, read_efforts, snapshots_mod.read_all(db), now)
-    db.collection(COLLECTION).document(str(race.get("id"))).set(doc)
-    return str(race.get("id"))
+    return build_race(race, start, by_id, read_efforts, snapshots_mod.read_all(db), now)

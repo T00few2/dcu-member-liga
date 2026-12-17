@@ -123,7 +123,16 @@ class MemCol:
     def stream(self):
         return [d for d in self._store.values() if d.exists]
 
-    def where(self, field, op, value):
+    def select(self, _fields):
+        return self
+
+    def where(self, field=None, op=None, value=None, *, filter=None):
+        if filter is not None:  # an aggregation: count of documents whose field is in a list
+            assert filter.op_string == "in"
+            n = sum(1 for d in self.stream() if d.to_dict().get(filter.field_path) in filter.value)
+            query = MagicMock()
+            query.count.return_value.get.return_value = [[MagicMock(value=n)]]
+            return query
         assert op == "=="
         matches = []
         for d in self._store.values():
@@ -484,7 +493,16 @@ def test_count_signups_by_race_skips_failed(fake_db: FakeDB) -> None:
     fake_db.add_signup("r1", "2", {"status": "registered"})
     fake_db.add_signup("r1", "3", {"status": "failed"})
     fake_db.add_signup("r2", "1", {"status": "registered"})
+    fake_db.add_race("r3", {"name": "No signups yet", "date": _future_date()})
+    fake_db.collection_group = MagicMock(side_effect=AssertionError("must not read every signup"))
     assert rs.count_signups_by_race() == {"r1": 2, "r2": 1}
+
+
+def test_count_signups_without_races() -> None:
+    db = FakeDB()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(rs, "db", db)
+        assert rs.count_signups_by_race() == {}
 
 
 def test_signup_counts_route(monkeypatch: pytest.MonkeyPatch) -> None:

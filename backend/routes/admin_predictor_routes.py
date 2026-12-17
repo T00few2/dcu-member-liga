@@ -375,19 +375,23 @@ def predictor_strava_cache_status():
 def predictor_strava_cache_warm():
     """Fetch Strava curves for a couple of eligible riders (scheduler or admin).
 
-    Called every 15 minutes by Cloud Scheduler (see `deploy-backend.yml`); a no-op
-    once every eligible rider has a fresh curve, and `busy` when another call is
-    still running.
+    Called every 15 minutes by Cloud Scheduler (see `deploy-backend.yml`). Once every
+    eligible rider has a fresh curve, scheduled calls only look again about once an hour
+    (`idle`); an admin's "Fetch now" always looks. `busy` when another call is still running.
     """
+    scheduled = True
     try:
         require_scheduler(request)
     except AuthzError:
+        scheduled = False
         _, err = _admin()
         if err:
             return err
     if not db:
         return jsonify({"error": "DB not available"}), 500
     try:
+        if scheduled and warmer.is_idle(db):
+            return jsonify({"idle": True, "warmed": 0, "rateLimited": False}), 200
         participants, min_rides, days = _cache_context()
         result = warmer.warm(
             db, strava_service, participants,
