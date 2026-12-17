@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 import threading
 
 from flask import Blueprint, jsonify, request, redirect
@@ -777,18 +778,35 @@ def _zwift_subscription_ended(zwift_service, access_token: str | None) -> bool:
     return status in (404, 410)
 
 
+# Zwift sends a few hundred bytes from a handful of addresses, 70 events a minute after a race.
+WEBHOOK_MAX_BYTES = 20_000
+WEBHOOK_LIMIT_PER_MINUTE = 300
+
+
+def _webhook_activity_id(activity_id) -> str | None:
+    """The activity ID as digits, or None. It goes into a Zwift API path with the rider's token."""
+    text = str(activity_id or '')
+    return text if text.isascii() and text.isdigit() and len(text) <= 25 else None
+
+
 @integration_bp.route('/zwift/webhook', methods=['POST'])
 def zwift_webhook():
     if not db:
         return jsonify({'error': 'DB not available'}), 500
 
-    if not allow(f"zwift-webhook:{client_ip()}", limit=30, window_seconds=60):
+    if not allow(f"zwift-webhook:{client_ip()}", limit=WEBHOOK_LIMIT_PER_MINUTE, window_seconds=60):
         return jsonify({'message': 'Too many requests'}), 429
+    if len(request.get_data()) > WEBHOOK_MAX_BYTES:
+        return jsonify({'message': 'Payload too large'}), 413
 
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
     notification_id = payload.get('notificationId')
     if not notification_id:
         return jsonify({'message': 'Missing notificationId'}), 400
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', str(notification_id)):
+        return jsonify({'message': 'Invalid notificationId'}), 400
 
     notif_type = payload.get('notificationType')
     user_id = payload.get('userId')
@@ -804,7 +822,15 @@ def zwift_webhook():
     }), merge=True)
 
     if notif_type == 'ActivitySaved' and user_id and activity_id:
+        activity_id = _webhook_activity_id(activity_id)
+        if not activity_id:
+            logger.warning("Ignored ActivitySaved webhook %s: invalid activityId", notification_id)
+            return '', 204
         try:
+            stored = db.collection('zwift_activities').document(activity_id).get().to_dict() or {}
+            if stored.get('userId') and stored['userId'] != user_id:
+                logger.warning("Ignored ActivitySaved webhook %s: activity belongs to another rider", notification_id)
+                return '', 204
             token_docs = (
                 db.collection('zwift_tokens')
                 .where('zwiftUserId', '==', user_id)

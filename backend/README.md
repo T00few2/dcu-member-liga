@@ -378,7 +378,7 @@ When a user connects their Zwift account via OAuth (`/zwift/callback`, completed
 
 ### Webhooks (`POST /zwift/webhook`)
 
-All incoming payloads are logged to the `zwift_webhooks` Firestore collection regardless of type.
+All valid incoming payloads are logged to the `zwift_webhooks` Firestore collection regardless of type. The endpoint is open, so it is only a hint: data is always fetched from Zwift with the rider's own token, the `activityId` must be numeric, and an activity already stored for one rider is never moved to another.
 
 | `notificationType` | Action |
 |---|---|

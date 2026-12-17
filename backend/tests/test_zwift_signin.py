@@ -110,7 +110,7 @@ class _Query:
         for (coll, doc_id), (data, _ts) in list(self._db.store.items()):
             if coll == self._collection and data and data.get(self._field) == self._value:
                 out.append(_DocRef(self._db, coll, doc_id).get())
-        return out[: self._limit] if self._limit else out
+        return iter(out[: self._limit] if self._limit else out)
 
 
 class _Collection:

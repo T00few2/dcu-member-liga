@@ -609,8 +609,11 @@ def update_consents():
             return jsonify({"message": "Database not available"}), 500
 
         user = UserService.get_user_by_auth_uid(uid)
-        doc_id = user.id if user else uid
+        if not user:
+            return jsonify({"message": "Tilmeld dig først."}), 404
+        doc_id = user.id
 
+        # Consents only: registration.status is set by /signup, which checks the requirements.
         updates = {
             "updatedAt": firestore.SERVER_TIMESTAMP,
             "registration": {
@@ -619,7 +622,6 @@ def update_consents():
                     "version": public_results_consent_version,
                     "acceptedAt": firestore.SERVER_TIMESTAMP,
                 },
-                "status": "complete",
             },
         }
         updates = with_schema_version(updates)

@@ -21,9 +21,14 @@ def allow(key: str, limit: int, window_seconds: int) -> bool:
 
 
 def client_ip() -> str:
+    """The caller's address as Google saw it.
+
+    Google appends it last to X-Forwarded-For; everything before it comes from the caller and
+    can be made up.
+    """
     from flask import request
 
     forwarded = request.headers.get("X-Forwarded-For", "")
     if forwarded:
-        return forwarded.split(",")[0].strip() or "unknown"
+        return forwarded.split(",")[-1].strip() or "unknown"
     return request.remote_addr or "unknown"

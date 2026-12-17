@@ -42,7 +42,6 @@ export interface LiveRider {
     totalDistanceInMeters?: number | null;
     routeDistanceInCentimeters?: number | null;
     powerOutputInWatts?: number | null;
-    heartRateInBpm?: number | null;
     speedInMillimetersPerHour?: number | null;
     draftSavings?: number | null;
     registered: boolean;
