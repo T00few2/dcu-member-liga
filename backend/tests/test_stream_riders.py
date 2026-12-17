@@ -380,7 +380,7 @@ def test_live_riders_omits_stream_public_ids(
         "resolve_signup_subgroup_id",
         lambda *_a, **_k: ("7158672", None),
     )
-    monkeypatch.setattr(live_race, "_get_registered_riders", lambda _rid: {})
+    monkeypatch.setattr(live_race, "_get_registered_riders", lambda: {})
     zwift = FakeZwift()
     zwift.get_live_riders = MagicMock(
         return_value=[

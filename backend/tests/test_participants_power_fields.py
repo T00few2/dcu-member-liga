@@ -188,6 +188,7 @@ def test_drops_a_padded_5s_effort_only_when_nothing_clean_anchors_it(app, monkey
 def test_lookup_returns_club_category_and_weight_only(app, monkeypatch):
     rider = _user("42", {"weightInGrams": 70000}, {"relevantCpEfforts": _relevant({60: 400})})
     _fetch(app, monkeypatch, [rider])
+    monkeypatch.setattr(users_stats_routes.shared_state, "cached", lambda _db, _key, _ttl, build: build())
 
     response = app.test_client().get("/participants/lookup", headers={"Authorization": "Bearer t"})
 

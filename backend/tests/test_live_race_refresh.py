@@ -147,12 +147,14 @@ def test_refresh_updated_when_eligible(app: Flask, monkeypatch: pytest.MonkeyPat
 
     updated_at = now.isoformat()
     race_ref = db.collection("races").document.return_value
+    due = _doc("race-1", {
+        "resultsPhase": "provisional",
+        "date": now.isoformat(),
+        "resultsAutomation": {"pollingIntervalSeconds": 30},
+    })
     race_ref.get.side_effect = [
-        _doc("race-1", {
-            "resultsPhase": "provisional",
-            "date": now.isoformat(),
-            "resultsAutomation": {"pollingIntervalSeconds": 30},
-        }),
+        due,
+        due,  # read again once this server has the claim
         _doc("race-1", {
             "resultsPhase": "provisional",
             "provisionalUpdatedAt": updated_at,
@@ -247,7 +249,7 @@ def test_live_race_clubs_maps_zwift_id(app: Flask, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(
         live_race,
         "_get_registered_riders",
-        lambda _rid: {
+        lambda: {
             "661768": {"zwiftId": "661768", "club": "Danish Zwift Racers"},
             "uuid-daniel": {"zwiftId": "661768", "club": "Danish Zwift Racers"},
             "2": {"zwiftId": "2", "name": "No Club"},

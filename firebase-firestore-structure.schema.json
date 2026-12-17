@@ -64,6 +64,32 @@
         "$ref": "#/$defs/stageRaceDoc"
       }
     },
+    "shared_claims": {
+      "type": "array",
+      "description": "Admin-only (default-deny; backend only). Which server is doing a piece of shared work, see backend/services/shared_state.py. Doc ids: results-refresh:{raceId}, ride-stats:{raceId}, cache:{cache key}. Safe to delete at any time.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "_id": { "type": "string" },
+          "startedAt": { "type": "number", "description": "Epoch seconds when the work was last claimed" },
+          "until": { "type": "number", "description": "Epoch seconds; nobody else may claim before this. 0 once released" }
+        }
+      }
+    },
+    "shared_cache": {
+      "type": "array",
+      "description": "Admin-only (default-deny; backend only). Values that are expensive to build, shared between servers, see backend/services/shared_state.py. Doc ids: registered-riders (ids, name, club and division of registered riders), participant-lookup, weight-status:{raceId}. Rebuilt when needed; safe to delete at any time.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "_id": { "type": "string" },
+          "builtAt": { "type": "number", "description": "Epoch seconds" },
+          "data": { "description": "Bytes: gzipped JSON" }
+        }
+      }
+    },
     "race_draft_stats": {
       "type": "array",
       "description": "Doc id = races/{raceId}. Live-data totals per rider for the Frontsvin and Hjulslikker badges, collected while a live-race view polls /races/{id}/ride-stats?live=1.",
