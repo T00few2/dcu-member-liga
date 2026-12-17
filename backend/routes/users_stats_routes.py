@@ -7,6 +7,7 @@ from flask import jsonify, request
 
 from authz import AuthzError, verify_user_token
 from extensions import db, get_zwift_service, zr_service
+from services import shared_state
 from services.category_engine import serialize_liga_category
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
 from services.participant_rows import build_participant_row
@@ -99,6 +100,25 @@ def get_participants():
         return jsonify({"message": str(e)}), 500
 
 
+# The lookup is read on every visit to the results and statistics pages, mostly by servers
+# that have just started, so it is shared between them.
+LOOKUP_TTL_SECONDS = 300
+
+
+def _build_lookup() -> dict[str, dict]:
+    lookup: dict[str, dict] = {}
+    for row in _participant_rows(2000):
+        zwift_id = str(row.get("zwiftId") or "").strip()
+        if not zwift_id:
+            continue
+        lookup[zwift_id] = {
+            "club": row.get("club") or None,
+            "category": row.get("category"),
+            "weightInGrams": row.get("weightInGrams"),
+        }
+    return lookup
+
+
 @users_bp.route("/participants/lookup", methods=["GET"])
 def get_participant_lookup():
     """Small per-rider map (club, category, weight) for pages that only label riders."""
@@ -111,17 +131,8 @@ def get_participant_lookup():
         return jsonify({"error": "DB not available"}), 500
 
     try:
-        lookup: dict[str, dict] = {}
-        for row in _participant_rows(2000):
-            zwift_id = str(row.get("zwiftId") or "").strip()
-            if not zwift_id:
-                continue
-            lookup[zwift_id] = {
-                "club": row.get("club") or None,
-                "category": row.get("category"),
-                "weightInGrams": row.get("weightInGrams"),
-            }
-        return jsonify({"riders": lookup}), 200
+        riders = shared_state.cached(db, "participant-lookup", LOOKUP_TTL_SECONDS, _build_lookup)
+        return jsonify({"riders": riders}), 200
     except Exception as e:
         logger.error("Participant lookup error: %s", e)
         return jsonify({"message": str(e)}), 500

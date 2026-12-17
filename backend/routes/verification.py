@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from services import shared_state
 from services.user_service import User, UserService
 from services.liga_categories_core import verification_category_names
 from services.weight_verification import (
@@ -34,6 +35,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 verification_bp = Blueprint('verification', __name__)
+
+# How long a rider's public weight status on a race page may lag behind an admin's decision.
+PUBLIC_WEIGHT_STATUS_TTL_SECONDS = 120
 
 
 def _parse_race_datetime(value: Any) -> datetime | None:
@@ -950,12 +954,16 @@ def get_public_race_weight_verifications(race_id: str):
         if not race_doc.exists:
             return jsonify({'message': 'Race not found'}), 404
 
-        verifications = _build_race_weight_verifications(str(race_id))
-        # Public view only needs status output, no admin metadata.
-        public_rows = [{
-            'zwiftId': str(v.get('zwiftId') or ''),
-            'status': str(v.get('status') or ''),
-        } for v in verifications if str(v.get('zwiftId') or '').strip()]
+        # Public view only needs status output, no admin metadata. Shared between servers:
+        # building it reads every user and every race, and every visitor to a race asks for it.
+        public_rows = shared_state.cached(
+            db, f'weight-status:{race_id}', PUBLIC_WEIGHT_STATUS_TTL_SECONDS,
+            lambda: [{
+                'zwiftId': str(v.get('zwiftId') or ''),
+                'status': str(v.get('status') or ''),
+            } for v in _build_race_weight_verifications(str(race_id))
+                if str(v.get('zwiftId') or '').strip()],
+        )
         return jsonify({'verifications': public_rows}), 200
     except Exception as e:
         return jsonify({'message': str(e)}), 500

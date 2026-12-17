@@ -17,6 +17,7 @@ from routes.races import resolve_signup_subgroup_id
 from utils.rate_limit import allow, client_ip
 from services.stream_riders import stream_rider_hide_ids
 from services import ride_stats
+from services import shared_state
 from services.results.constants import (
     AUTO_ACTIVATE_LEAD_MINUTES,
     CATEGORY_FILTER_ALL,
@@ -39,8 +40,14 @@ _LIVE_RIDERS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_TTL_SEC = 2.0
 _CACHE_EVICT_AFTER_SEC = 300.0  # evict live-riders entries idle for 5 minutes
 
-_REGISTERED_RIDERS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
-_REGISTERED_RIDERS_TTL_SEC = 7200.0  # 2 hours — map is stable for the full race
+# Who the registered riders are, shared by all servers: building it reads every user, which
+# each of the hundreds of servers started on a race night used to do for itself.
+_REGISTERED_RIDERS_KEY = 'registered-riders'
+_REGISTERED_RIDERS_TTL_SEC = 600.0
+
+# One results refresh at a time across all servers. A refresh takes about 20 s (39 s at
+# most on 16 Dec 2026); after this long a server that died no longer blocks the others.
+_REFRESH_HOLD_SEC = 90.0
 
 # Raw live-data rows per subgroup, shared by live-riders and ride-stats sampling
 # so both never hit Zwift for the same subgroup within the TTL.
@@ -85,23 +92,33 @@ def _fetch_live_rows(subgroup_id: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _get_registered_riders(race_id: str) -> dict[str, Any]:
-    """Return the registered-riders map for a race, building it at most once per race."""
-    now = time.time()
-    cached = _REGISTERED_RIDERS_CACHE.get(race_id)
-    if cached and (now - cached[0]) < _REGISTERED_RIDERS_TTL_SEC:
-        return cached[1]
-    result = _build_registered_riders_map()
-    _REGISTERED_RIDERS_CACHE[race_id] = (now, result)
-    return result
-
-
-def _build_registered_riders_map() -> dict[str, dict[str, Any]]:
-    """Index registered users by zwiftId, zwiftUserId, and connections.zwift.userId."""
-    registered: dict[str, dict[str, Any]] = {}
+def _get_registered_riders() -> dict[str, dict[str, Any]]:
+    """Registered riders by zwiftId, zwiftUserId and connected Zwift user id."""
     if not db:
-        return registered
-    for doc in db.collection('users').stream():
+        return {}
+    riders = shared_state.cached(
+        db, _REGISTERED_RIDERS_KEY, _REGISTERED_RIDERS_TTL_SEC, _build_registered_riders
+    )
+    registered: dict[str, dict[str, Any]] = {}
+    for rider in riders:
+        for key in rider['ids']:
+            registered[key] = rider
+    return registered
+
+
+# Everything `_build_registered_riders` reads. The rest of a user (mostly the power curve)
+# is ten times as large.
+_REGISTERED_RIDER_FIELDS = [
+    'registration.status', 'zwiftId', 'zwiftUserId', 'connections.zwift.userId',
+    'firstName', 'lastName', 'name', 'club', 'team', 'ligaCategory',
+]
+
+
+def _build_registered_riders() -> list[dict[str, Any]]:
+    """One small row per registered rider: ids, name, club and division."""
+    riders: list[dict[str, Any]] = []
+    categories = races_mod._ranking_categories()
+    for doc in db.collection('users').select(_REGISTERED_RIDER_FIELDS).stream():
         data = doc.to_dict() or {}
         reg = data.get('registration') or {}
         if reg.get('status') != 'complete':
@@ -111,14 +128,16 @@ def _build_registered_riders_map() -> dict[str, dict[str, Any]]:
         conn = data.get('connections') if isinstance(data.get('connections'), dict) else {}
         zwift_conn = conn.get('zwift') if isinstance(conn.get('zwift'), dict) else {}
         conn_user_id = zwift_conn.get('userId')
-        payload = {**data, '_docId': doc.id}
-        if zid:
-            registered[str(zid)] = payload
-        if zuid:
-            registered[str(zuid)] = payload
-        if conn_user_id:
-            registered[str(conn_user_id)] = payload
-    return registered
+        riders.append({
+            'ids': [str(i) for i in (zid, zuid, conn_user_id) if i],
+            'zwiftId': str(zid) if zid else None,
+            'name': _public_name(data),
+            'club': _public_club(data),
+            'category': races_mod._resolve_effective_user_category(
+                data.get('ligaCategory'), categories
+            ) or None,
+        })
+    return riders
 
 
 def _public_name(profile: dict[str, Any] | None) -> str | None:
@@ -230,10 +249,20 @@ def _is_past_live_window(race_data: dict[str, Any], now: datetime) -> bool:
 def _cooldown_remaining_seconds(
     race_data: dict[str, Any],
     now: datetime,
+    last_started: float | None = None,
 ) -> tuple[int, datetime | None]:
-    """Return (seconds until eligible, last provisional update)."""
+    """Return (seconds until eligible, start of the last refresh).
+
+    The interval runs from when the last refresh *started*, when that is known: only one
+    server refreshes at a time, so counting from its end would add the 20 seconds it takes
+    to every interval. Results stored by anything else (an admin) count from their own time.
+    """
     interval = _polling_interval_seconds(race_data)
     last_update = _parse_race_date(race_data.get('provisionalUpdatedAt'))
+    if last_started:
+        started = datetime.fromtimestamp(last_started, tz=timezone.utc)
+        if last_update is None or last_update - started < timedelta(seconds=_REFRESH_HOLD_SEC):
+            last_update = started
     if last_update is None:
         return 0, None
     elapsed = (now - last_update).total_seconds()
@@ -294,6 +323,15 @@ def _auto_activate_if_due(
         )
         return race_id, race_data, activated_at
     return None
+
+
+# Every race field `_serialize_race_summary` reads. Leaves out the results, which are nearly
+# all of a finished race's document.
+_RACE_SUMMARY_FIELDS = [
+    'name', 'routeId', 'routeName', 'map', 'laps', 'totalDistance', 'totalElevation', 'date',
+    'eventMode', 'eventConfiguration', 'singleModeCategories', 'raceGroups', 'sprints',
+    'selectedSegments', 'subgroupId', 'resultsPhase', 'resultsAutomation',
+]
 
 
 def _serialize_race_summary(race_id: str, race_data: dict[str, Any], activated_at: Any = None) -> dict[str, Any]:
@@ -414,7 +452,7 @@ def get_upcoming_race():
     now = datetime.now(timezone.utc)
     # Avoid order_by: it silently drops documents with incompatible/missing date types.
     best: tuple[datetime, str, dict[str, Any]] | None = None
-    for doc in db.collection('races').stream():
+    for doc in db.collection('races').select(_RACE_SUMMARY_FIELDS).stream():
         race_data = doc.to_dict() or {}
         race_date = _parse_race_date(race_data.get('date'))
         if race_date and race_date > now:
@@ -432,13 +470,13 @@ def get_live_race_clubs():
     """Public zwiftId → club map for registered riders (used by live results)."""
     if not db:
         return jsonify({'error': 'DB not available'}), 500
-    registered = _get_registered_riders('_clubs')
+    registered = _get_registered_riders()
     clubs: dict[str, str] = {}
     for profile in registered.values():
         if not isinstance(profile, dict):
             continue
         zid = str(profile.get('zwiftId') or '').strip()
-        club = _public_club(profile)
+        club = profile.get('club')
         if zid and club:
             clubs[zid] = club
     return jsonify({'clubs': clubs}), 200
@@ -470,7 +508,9 @@ def refresh_active_race_results():
         return jsonify({'status': 'noop'}), 200
 
     interval_seconds = _polling_interval_seconds(race_data)
-    remaining, last_update = _cooldown_remaining_seconds(race_data, now)
+    claim_name = f'results-refresh:{race_id}'
+    last_started = shared_state.last_started(db, claim_name)
+    remaining, last_update = _cooldown_remaining_seconds(race_data, now, last_started)
     if remaining > 0 and last_update is not None:
         next_eligible = last_update + timedelta(seconds=interval_seconds)
         return jsonify({
@@ -486,14 +526,25 @@ def refresh_active_race_results():
             'nextEligibleAt': next_eligible.isoformat(),
         }), 200
 
+    claim = None
     try:
-        remaining, last_update = _cooldown_remaining_seconds(race_data, now)
-        if remaining > 0 and last_update is not None:
-            next_eligible = last_update + timedelta(seconds=interval_seconds)
+        # The lock above only covers this server; the claim covers all of them.
+        claim = shared_state.try_claim(
+            db, claim_name, hold_seconds=_REFRESH_HOLD_SEC, min_interval=interval_seconds
+        )
+        if claim is None:
             return jsonify({
                 'status': 'skipped',
-                'nextEligibleAt': next_eligible.isoformat(),
+                'nextEligibleAt': (now + timedelta(seconds=interval_seconds)).isoformat(),
             }), 200
+
+        # The race may have been finalized since it was read above.
+        race_doc = race_ref.get()
+        race_data = (race_doc.to_dict() or {}) if race_doc.exists else {}
+        if not race_data or (
+            str(race_data.get('resultsPhase') or '').strip().lower() == RESULTS_PHASE_FINALIZED
+        ):
+            return jsonify({'status': 'noop'}), 200
 
         processor = ResultsProcessor(db, get_zwift_service(), get_zwift_game_service())
         processor.process_race_results(
@@ -507,7 +558,7 @@ def refresh_active_race_results():
         updated_data = updated_doc.to_dict() if updated_doc.exists else {}
         provisional_updated_at = updated_data.get('provisionalUpdatedAt')
         parsed_update = _parse_race_date(provisional_updated_at) or now
-        next_eligible = parsed_update + timedelta(seconds=interval_seconds)
+        next_eligible = max(now + timedelta(seconds=interval_seconds), parsed_update)
         return jsonify({
             'status': 'updated',
             'provisionalUpdatedAt': parsed_update.isoformat(),
@@ -517,6 +568,7 @@ def refresh_active_race_results():
         logger.exception('active live-race results refresh failed for race %s', race_id)
         return jsonify({'status': 'error', 'message': str(exc)}), 500
     finally:
+        shared_state.release(db, claim)
         lock.release()
 
 
@@ -559,7 +611,7 @@ def get_live_riders_for_race(race_id: str):
         logger.exception('live-riders fetch failed for subgroup %s', subgroup_id)
         return jsonify({'message': str(exc)}), 502
 
-    registered = _get_registered_riders(race_id)
+    registered = _get_registered_riders()
     riders_out: list[dict[str, Any]] = []
     max_as_of = 0
 
@@ -573,8 +625,8 @@ def get_live_riders_for_race(race_id: str):
             {
                 'userId': user_id,
                 'zwiftId': zwift_id,
-                'name': _public_name(profile),
-                'club': _public_club(profile),
+                'name': profile.get('name') if profile else None,
+                'club': profile.get('club') if profile else None,
                 'lap': row.get('lap') or 0,
                 'distanceCovered': row.get('distanceCovered') or 0,
                 'totalDistanceInMeters': row.get('totalDistanceInMeters'),
@@ -700,6 +752,16 @@ def _maybe_sample_ride_stats(race_id: str) -> None:
         _RIDE_STATS_LAST_SAMPLE[race_id] = now
         if _get_active_race_id() != race_id:
             return
+        # One sample per interval across all servers. Without this every server asks Zwift
+        # for every subgroup and all but one throw the answer away. The claim is not held:
+        # a slow server never stops the next sample.
+        if shared_state.try_claim(
+            db,
+            f'ride-stats:{race_id}',
+            hold_seconds=0,
+            min_interval=ride_stats.SAMPLE_INTERVAL_SEC * 0.8,
+        ) is None:
+            return
         race_doc = db.collection('races').document(race_id).get()
         if not race_doc.exists:
             return
@@ -719,19 +781,14 @@ def _maybe_sample_ride_stats(race_id: str) -> None:
         def _finished_for(subgroup_id: str) -> set[str]:
             return _official_finisher_user_ids(subgroup_id) | result_finishers
 
-        def _category_for(profile: dict[str, Any] | None) -> str | None:
-            if not profile:
-                return None
-            return races_mod._resolve_effective_user_category(profile.get('ligaCategory')) or None
-
         ride_stats.sample_race(
             db,
             race_id,
             subgroup_categories=subgroups,
             fetch_rows=_fetch_live_rows,
-            registered=_get_registered_riders(race_id),
-            name_for=_public_name,
-            category_for=_category_for,
+            registered=_get_registered_riders(),
+            name_for=lambda profile: (profile or {}).get('name'),
+            category_for=lambda profile: (profile or {}).get('category'),
             subgroup_starts=starts,
             finished_for=_finished_for,
         )
