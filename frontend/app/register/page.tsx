@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRegistration } from '@/hooks/useRegistration';
+import { useAuth } from '@/lib/auth-context';
 import { useLeagueSettingsQuery, useLeagueStandingsQuery, useRaceSummariesQuery, useStageRacesQuery } from '@/hooks/queries';
 import RiderInfoForm from '@/components/register/RiderInfoForm';
 import ConnectionsForm from '@/components/register/ConnectionsForm';
@@ -29,11 +30,46 @@ const MissingHints = ({ items }: { items: string[] }) => (
     </div>
 );
 
+function LoginRequired({ linkPending, error }: { linkPending: boolean; error: string }) {
+    const { signInWithGoogle, signInWithZwift } = useAuth();
+    // 'register' always opens a clean /register, which would drop the waiting link.
+    const intent = linkPending ? 'login' : 'register';
+    return (
+        <div className="max-w-md mx-auto mt-16 p-8 bg-card rounded-lg shadow-md border border-border text-center">
+            <h1 className="text-2xl font-bold mb-3 text-card-foreground">
+                {linkPending ? 'Log ind for at færdiggøre forbindelsen' : 'Log ind'}
+            </h1>
+            {error && <p className="text-red-600 dark:text-red-400 mb-4" role="alert">{error}</p>}
+            <p className="text-muted-foreground mb-6">
+                {linkPending
+                    ? 'Du er ikke logget ind i denne browser. Log ind med den konto, du startede fra, så bliver forbindelsen gennemført.'
+                    : 'Log ind for at tilmelde dig eller se din rytterprofil.'}
+            </p>
+            <div className="flex flex-col gap-3">
+                <button
+                    type="button"
+                    onClick={() => signInWithZwift(intent)}
+                    className="w-full bg-primary text-primary-foreground py-3 px-4 rounded-xl font-bold hover:bg-primary-dark"
+                >
+                    Log ind med Zwift
+                </button>
+                <button
+                    type="button"
+                    onClick={() => signInWithGoogle(intent)}
+                    className="w-full border border-border py-3 px-4 rounded-xl font-bold hover:bg-secondary"
+                >
+                    Log ind med Google
+                </button>
+            </div>
+        </div>
+    );
+}
+
 function RegisterContent() {
     const router = useRouter();
     const pathname = usePathname();
     const {
-        authLoading, fetchingProfile,
+        authLoading, fetchingProfile, needsLogin, linkPending, linkingProvider,
         name, setName,
         club, setClub, trainer, setTrainer, stravaConnected, zwiftConnected,
         acceptedCoC, setAcceptedCoC, acceptedDataPolicy, setAcceptedDataPolicy,
@@ -112,6 +148,8 @@ function RegisterContent() {
         const query = params.toString();
         router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
     }, [activeTab, isRegistered, pathname, router]);
+
+    if (needsLogin) return <LoginRequired linkPending={linkPending} error={error} />;
 
     if (authLoading || fetchingProfile) {
         return <div className="p-8 text-center text-muted-foreground">Indlæser profil...</div>;
@@ -227,6 +265,7 @@ function RegisterContent() {
                             <ConnectionsForm
                                 stravaConnected={stravaConnected}
                                 zwiftConnected={zwiftConnected}
+                                linkingProvider={linkingProvider}
                                 dualRecordingRequiresStrava={trainerRequiresDualRecording}
                                 verificationCategoryNames={verificationCategoryNames}
                                 handleConnectStrava={handleConnectStrava}
@@ -288,6 +327,7 @@ function RegisterContent() {
                                 <ConnectionsForm
                                     stravaConnected={stravaConnected}
                                     zwiftConnected={zwiftConnected}
+                                    linkingProvider={linkingProvider}
                                     dualRecordingRequiresStrava={trainerRequiresDualRecording}
                                     verificationCategoryNames={verificationCategoryNames}
                                     handleConnectStrava={handleConnectStrava}

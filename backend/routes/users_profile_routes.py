@@ -403,8 +403,9 @@ def signup():
             user_data = {
                 "authUid": uid,
                 "updatedAt": firestore.SERVER_TIMESTAMP,
-                "zwiftId": zwift_id,
             }
+            if zwift_id:  # a draft must not blank the ID of an already connected rider
+                user_data["zwiftId"] = zwift_id
             if email:
                 user_data["email"] = email
             existing_user = UserService.get_user_by_auth_uid(uid)

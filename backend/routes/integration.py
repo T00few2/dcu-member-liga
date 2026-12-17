@@ -131,6 +131,11 @@ def _redirect_to_confirm(provider: str, state: str, code: str):
     return redirect(f"{FRONTEND_URL}/register?{query}")
 
 
+def _redirect_link_failed(provider: str, status: str):
+    """The rider's own browser is here: send it back to the app, which explains the status."""
+    return redirect(f"{FRONTEND_URL}/register?{urlencode({provider: status})}")
+
+
 def _confirm_link(states_collection: str, link):
     """Check the logged-in rider against the state, spend the state, then run `link(uid, code)`.
 
@@ -202,19 +207,20 @@ def strava_callback():
     state = request.args.get('state')
     error = request.args.get('error')
     
-    if error: return jsonify({'message': f'Strava Error: {error}'}), 400
-    if not code or not state: return jsonify({'message': 'Missing code or state'}), 400
+    if error:
+        return _redirect_link_failed('strava', 'cancelled' if error == 'access_denied' else 'error')
+    if not code or not state:
+        return _redirect_link_failed('strava', 'error')
 
     if not db: return jsonify({'error': 'DB not available'}), 500
 
     state_ref = db.collection('strava_oauth_states').document(state)
     state_doc = state_ref.get()
     if not state_doc.exists:
-        return jsonify({'message': 'Invalid or expired state'}), 400
-    
+        return _redirect_link_failed('strava', 'expired')
     if _oauth_state_expired(state_doc.to_dict() or {}):
         state_ref.delete()
-        return jsonify({'message': 'OAuth state expired, please try again'}), 400
+        return _redirect_link_failed('strava', 'expired')
 
     return _redirect_to_confirm('strava', state, code)
 
@@ -504,17 +510,17 @@ def zwift_callback():
                 pass
         if is_signin:
             return _zwift_signin_redirect(error='access_denied' if error == 'access_denied' else 'zwift_error')
-        return jsonify({'message': f'Zwift Error: {error}'}), 400
+        return _redirect_link_failed('zwift', 'cancelled' if error == 'access_denied' else 'error')
     if not code or not state:
-        return jsonify({'message': 'Missing code or state'}), 400
+        return _redirect_link_failed('zwift', 'error')
     if state_data is None:
-        return jsonify({'message': 'Invalid or expired state'}), 400
+        return _redirect_link_failed('zwift', 'expired')
 
     if _oauth_state_expired(state_data):
         state_ref.delete()
         if is_signin:
             return _zwift_signin_redirect(error='expired_state')
-        return jsonify({'message': 'OAuth state expired, please try again'}), 400
+        return _redirect_link_failed('zwift', 'expired')
 
     if not is_signin:
         return _redirect_to_confirm('zwift', state, code)

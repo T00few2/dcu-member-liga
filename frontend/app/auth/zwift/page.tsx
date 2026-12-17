@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
+import { takePendingLink } from '@/lib/pendingLink';
 
 const ERROR_MESSAGES: Record<string, string> = {
     access_denied: 'Du afbrød login hos Zwift.',
@@ -26,6 +27,7 @@ function ZwiftSignInContent() {
     );
     const [signedIn, setSignedIn] = useState(false);
     const started = useRef(false);
+    const leaving = useRef(false);
 
     // Swap the one-time code for a Firebase custom token, then sign in.
     useEffect(() => {
@@ -54,10 +56,11 @@ function ZwiftSignInContent() {
     }, [code, errorParam, completeZwiftSignIn]);
 
     // Once the profile is known, go on: unregistered riders finish registration,
-    // registered riders go to the front page.
+    // registered riders go to the front page. A link that was waiting for this login comes first.
     useEffect(() => {
-        if (!signedIn || loading || !user || !profileLoaded) return;
-        router.replace(isRegistered ? '/' : '/register');
+        if (!signedIn || loading || !user || !profileLoaded || leaving.current) return;
+        leaving.current = true;
+        router.replace(takePendingLink() ?? (isRegistered ? '/' : '/register'));
     }, [signedIn, loading, user, profileLoaded, isRegistered, router]);
 
     if (error) {

@@ -139,7 +139,12 @@ class UserService:
             data = mapping_doc.to_dict()
             zwift_id = data.get('zwiftId')
             if zwift_id:
-                return UserService.get_user_by_id(zwift_id)
+                user = UserService.get_user_by_id(zwift_id)
+                # A mapping left behind by a rider's previous login gives no access
+                # (same rule as resolve_user_doc_id_from_auth_uid).
+                owner = user.to_dict().get('authUid') if user else None
+                if not owner or owner == uid:
+                    return user
 
         # Keep authUid query support for draft/incomplete accounts keyed by UID.
         docs = db.collection('users').where('authUid', '==', uid).limit(1).stream()

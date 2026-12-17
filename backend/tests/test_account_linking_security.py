@@ -223,3 +223,62 @@ def test_signin_state_cannot_be_used_to_connect(app):
     app.login("u1")
     state = app.zwift.authorize_calls[-1]
     assert _confirm(app, "zwift", {"state": state, "code": "good"}) == ({"status": "mismatch"}, 403)
+
+
+# --- Old logins, drafts and cancelled links ---------------------------------
+
+
+def test_old_login_loses_access_after_the_rider_switched(app):
+    _registered_victim(app)
+    app.login("new-login")
+    _link(app, "zwift")
+    _link(app, "strava")
+    assert _signup(app)[1] == 200
+    after_switch = app.db.doc("users", RIDER)
+
+    # "victim" is now the previous login; its auth_mappings entry still points at the profile.
+    assert app.db.doc("auth_mappings", "victim")["zwiftId"] == RIDER
+    app.login("victim", "v@x.dk")
+    assert zwift_tokens.resolve_user_doc_id_from_auth_uid("victim") == "victim"
+    assert _signup(app, name="Taken back")[1] == 400
+    assert _link(app, "strava")[1] == 200  # lands on the old login's own doc
+    assert app.db.doc("users", RIDER) == after_switch
+    assert zwift_tokens.resolve_user_doc_id_from_auth_uid("new-login") == RIDER
+
+    # Logging in to the Zwift account is proof, so the rider can still switch back.
+    assert _link(app, "zwift")[1] == 200
+    assert _signup(app)[1] == 200
+    assert app.db.doc("users", RIDER)["authUid"] == "victim"
+
+
+def test_user_service_ignores_a_previous_logins_mapping(app, monkeypatch):
+    from services import user_service
+    monkeypatch.setattr(user_service, "db", app.db)
+    _registered_victim(app)
+    app.db.collection("auth_mappings").document("old").set({"zwiftId": RIDER})
+    assert user_service.UserService.get_user_by_auth_uid("old") is None
+    assert user_service.UserService.get_user_by_auth_uid("victim").id == RIDER
+    # Profiles from before authUid existed keep working through their mapping.
+    app.db.collection("users").document("55").set({"name": "Legacy"})
+    app.db.collection("auth_mappings").document("legacy").set({"zwiftId": "55"})
+    assert user_service.UserService.get_user_by_auth_uid("legacy").id == "55"
+    assert zwift_tokens.resolve_user_doc_id_from_auth_uid("legacy") == "55"
+
+
+def test_draft_keeps_the_connected_zwift_id(app):
+    app.login("google-1")
+    _link(app, "zwift")
+    assert _signup(app, draft=True)[1] == 200
+    assert app.db.doc("users", "google-1")["zwiftId"] == RIDER
+
+
+@pytest.mark.parametrize("provider", ["zwift", "strava"])
+@pytest.mark.parametrize("query,status", [
+    ("error=access_denied", "cancelled"), ("error=server_error", "error"),
+    ("code=c&state=unknown", "expired"), ("state=x", "error")])
+def test_failed_callback_returns_to_the_app(app, provider, query, status):
+    handler = {"zwift": integration.zwift_callback, "strava": integration.strava_callback}[provider]
+    with app.app.test_request_context(f"/{provider}/callback?{query}"):
+        resp = handler()
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == f"https://front.test/register?{provider}={status}"

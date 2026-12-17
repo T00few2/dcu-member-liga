@@ -6,6 +6,8 @@ import StravaAttribution from '@/components/StravaAttribution';
 interface ConnectionsFormProps {
     stravaConnected: boolean;
     zwiftConnected: boolean;
+    /** A link being finished after the rider came back from that login; the buttons wait for it. */
+    linkingProvider?: 'zwift' | 'strava' | null;
     dualRecordingRequiresStrava?: boolean;
     /** Category names where dual-recording reports apply (from league settings). */
     verificationCategoryNames?: string[];
@@ -31,6 +33,7 @@ function joinDanishNames(names: string[]): string {
 export default function ConnectionsForm({
     stravaConnected,
     zwiftConnected,
+    linkingProvider = null,
     dualRecordingRequiresStrava = false,
     verificationCategoryNames = [],
     handleConnectStrava,
@@ -45,14 +48,15 @@ export default function ConnectionsForm({
     const [zwiftLogoFailed, setZwiftLogoFailed] = useState(false);
     // Starting a login (Zwift, Strava, Discord) takes a moment before the browser leaves the
     // page; show it, and ignore further clicks meanwhile.
-    const [connecting, setConnecting] = useState<'zwift' | 'strava' | 'discord' | null>(null);
+    const [starting, setStarting] = useState<'zwift' | 'strava' | 'discord' | null>(null);
+    const connecting = starting ?? linkingProvider;
     const connectWith = (which: 'zwift' | 'strava' | 'discord', start?: () => void | Promise<void>) => async () => {
         if (!start || connecting) return;
-        setConnecting(which);
+        setStarting(which);
         try {
             await start();
         } finally {
-            setConnecting(null);
+            setStarting(null);
         }
     };
     const verificationLabel = joinDanishNames(verificationCategoryNames);
