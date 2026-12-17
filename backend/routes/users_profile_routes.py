@@ -285,6 +285,16 @@ def verify_email_code():
     return jsonify({"email": email, "emailVerified": True}), 200
 
 
+def _may_claim_zwift_profile(uid: str, zwift_id: str, source_data: dict) -> bool:
+    """A profile linked to another login may only be taken over by someone who has logged in
+    to that same Zwift account (a rider who switched Google account)."""
+    owner = (db.collection("users").document(zwift_id).get().to_dict() or {}).get("authUid")
+    if not owner or owner == uid:
+        return True
+    zwift = (source_data.get("connections") or {}).get("zwift") or {}
+    return _normalize_zwift_id(zwift.get("profileId")) == zwift_id
+
+
 @users_bp.route("/signup", methods=["POST"])
 def signup():
     try:
@@ -299,8 +309,9 @@ def signup():
             return err
 
         name = body.name
-        raw_zwift_id = body.zwiftId
-        zwift_id = str(raw_zwift_id).strip() if raw_zwift_id is not None else None
+        # Never take the Zwift ID from the request: it decides which users/{zwiftId} doc is
+        # written. A draft has none; a completed signup uses the one from the Zwift login.
+        zwift_id = None
         club = body.club
         trainer = body.trainer
         is_draft = body.draft
@@ -320,8 +331,6 @@ def signup():
         if is_draft:
             if not name:
                 return jsonify({"message": "At least a name is required to save progress"}), 400
-            if zwift_id and not _normalize_zwift_id(zwift_id):
-                return jsonify({"message": "Zwift ID must be numeric"}), 400
         else:
             if not name:
                 return jsonify({"message": "Missing name"}), 400
@@ -341,6 +350,12 @@ def signup():
             zwift_id = _connected_zwift_id_from_user_data(source_data)
             if not zwift_id:
                 return jsonify({"message": "Connect your Zwift account first"}), 400
+            if not _may_claim_zwift_profile(uid, zwift_id, source_data):
+                logger.warning("signup refused: %s tried to claim users/%s", uid, zwift_id)
+                return jsonify({
+                    "message": "Zwift-profilen hører til et andet login. Forbind din Zwift-konto igen.",
+                    "code": "zwift_profile_taken",
+                }), 409
 
             if not accepted_coc:
                 return jsonify({"message": "You must accept the Code of Conduct."}), 400

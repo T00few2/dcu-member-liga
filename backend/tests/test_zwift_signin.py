@@ -344,13 +344,17 @@ def test_signin_token_exchange_failure_redirects_with_error(env):
     assert env.auth.users == {}
 
 
-def test_connect_flow_for_logged_in_user_still_works(env):
+def test_connect_flow_for_logged_in_user_still_works(env, monkeypatch):
     env.db.collection("zwift_oauth_states").document("s1").set(
         {"uid": "google-uid-3", "createdAt": datetime.datetime.now(datetime.timezone.utc)}
     )
     resp = _callback(env, "s1")
     assert resp.status_code == 302
-    assert resp.headers["Location"] == "https://front.test/register?zwift=connected"
+    assert resp.headers["Location"] == "https://front.test/register?zwift=confirm&state=s1&code=good"
+    monkeypatch.setattr(integration, "verify_user_token", lambda _r: {"uid": "google-uid-3"})
+    with env.app.test_request_context("/zwift/confirm", method="POST", json={"state": "s1", "code": "good"}):
+        resp, status = integration.zwift_confirm()
+    assert (resp.get_json(), status) == ({"status": "connected"}, 200)
     assert env.db.doc("users", "google-uid-3")["zwiftId"] == "123456"
     assert env.auth.users == {}
 

@@ -356,7 +356,7 @@ The admin users workflow supports sending plain-text emails to selected users:
 
 ### OAuth & Profile
 
-When a user connects their Zwift account via OAuth (`/zwift/callback`), the backend:
+When a user connects their Zwift account via OAuth (`/zwift/callback`, completed by the logged-in rider in `POST /zwift/confirm`), the backend:
 
 1. Exchanges the auth code for tokens (stored in `zwift_tokens/{userDocId}`)
 2. Fetches `GET /api/link/racing-profile?includeCompetitionMetrics=true`
