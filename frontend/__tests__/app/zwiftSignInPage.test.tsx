@@ -57,4 +57,19 @@ describe('/auth/zwift', () => {
         expect((await screen.findByRole('alert')).textContent).toMatch(/udløbet eller allerede brugt/);
         expect(completeZwiftSignIn).not.toHaveBeenCalled();
     });
+
+    it.each([
+        ['/register?strava=confirm&state=s&code=c', '/register?strava=confirm&state=s&code=c'],
+        ['https://evil.test/register?x', '/'],
+        [null, '/'],
+    ])('after login returns to a waiting link only (%s)', async (saved, target) => {
+        sessionStorage.clear();
+        if (saved) sessionStorage.setItem('pending_link_return', JSON.stringify({ path: saved, at: Date.now() }));
+        params = new URLSearchParams('code=abc');
+        authState = { user: { uid: 'u' }, loading: false, isRegistered: true, profileLoaded: true };
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ customToken: 'ct', intent: 'login' }) })));
+        render(<ZwiftSignInPage />);
+        await waitFor(() => expect(replace).toHaveBeenCalledWith(target));
+        expect(replace).toHaveBeenCalledTimes(1);
+    });
 });

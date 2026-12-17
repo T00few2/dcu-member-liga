@@ -7,6 +7,20 @@ import { useToast } from '@/components/ToastProvider';
 
 import { API_URL } from '@/lib/api';
 import type { ClubKitPayload } from '@/lib/clubKitCopy';
+import { savePendingLink } from '@/lib/pendingLink';
+
+function linkError(label: string, status?: string): string {
+    if (status === 'cancelled') return `${label}-forbindelsen blev afbrudt.`;
+    if (status === 'expired') return `${label}-login udløb. Prøv igen.`;
+    if (status === 'mismatch') return `${label}-forbindelsen blev startet af en anden konto. Start den igen her.`;
+    return `${label}-forbindelsen mislykkedes. Prøv igen.`;
+}
+
+async function isConnected(token: string, provider: 'zwift' | 'strava'): Promise<boolean> {
+    const res = await fetch(`${API_URL}/profile`, { headers: { 'Authorization': `Bearer ${token}` } });
+    const profile = res.ok ? await res.json() : {};
+    return !!(provider === 'zwift' ? profile.zwiftConnected : profile.stravaConnected);
+}
 
 export function useRegistration() {
     const { user, loading: authLoading, refreshProfile, isZwiftOnlyLogin } = useAuth();
@@ -16,9 +30,18 @@ export function useRegistration() {
     const stravaStatusParam = searchParams.get('strava');
     const zwiftStatusParam = searchParams.get('zwift');
     const discordStatusParam = searchParams.get('discord');
-    const discordStateParam = searchParams.get('state');
+    const oauthStateParam = searchParams.get('state');
     const discordTokenParam = searchParams.get('token');
     const discordConfirmed = useRef(false);
+    const codeParam = searchParams.get('code');
+    const oauthConfirmed = useRef(false);
+    const oauthProvider = zwiftStatusParam === 'confirm' ? 'zwift' : stravaStatusParam === 'confirm' ? 'strava' : null;
+    // Set while a Zwift / Strava link is being finished, so the connect buttons wait for it.
+    const [linkingProvider, setLinkingProvider] = useState<'zwift' | 'strava' | null>(
+        oauthStateParam && codeParam ? oauthProvider : null,
+    );
+    // The link's own messages matter more than "draft loaded" on the way back from a login.
+    const returnedFromLink = useRef(!!(stravaStatusParam || zwiftStatusParam || discordStatusParam));
 
     // User Data
     const [name, setName] = useState('');
@@ -137,8 +160,9 @@ export function useRegistration() {
                             return user.displayName || '';
                         });
                         setZwiftId(data.zwiftId || '');
-                        setClub(data.club || '');
-                        setTrainer(data.trainer || '');
+                        // Keep what the rider typed before connecting when the server has none yet.
+                        setClub(prev => data.club || prev);
+                        setTrainer(prev => data.trainer || prev);
                         setStravaConnected(data.stravaConnected || false);
                         setZwiftConnected(data.zwiftConnected || false);
                         setDiscordUsername(data.discordUsername ?? null);
@@ -160,7 +184,7 @@ export function useRegistration() {
                         setDropLevel(typeof data.dropLevel === 'number' ? data.dropLevel : null);
                         setInitialData({ zwiftId: data.zwiftId });
                         setIsRegistered(data.registered);
-                        if (data.hasDraft && !data.registered) setMessage('Velkommen tilbage! Kladde indlæst.');
+                        if (data.hasDraft && !data.registered && !returnedFromLink.current) setMessage('Velkommen tilbage! Kladde indlæst.');
                     } else if (user.displayName) {
                         setName(user.displayName);
                     }
@@ -204,6 +228,70 @@ export function useRegistration() {
         }
     }, [zwiftStatusParam]);
 
+    // Back from Strava / Zwift: the link is only made when this logged-in rider confirms it.
+    const returnedFromZwiftOrStrava = !!oauthProvider || [zwiftStatusParam, stravaStatusParam].some(s => s === 'cancelled' || s === 'expired' || s === 'error');
+    useEffect(() => {
+        if (!returnedFromZwiftOrStrava) return;
+        setActiveTab('connections');
+        setCurrentStep(1);
+        const tempName = localStorage.getItem('temp_reg_name');
+        if (tempName) {
+            setName(tempName);
+            setClub(localStorage.getItem('temp_reg_club') || '');
+            setTrainer(localStorage.getItem('temp_reg_trainer') || '');
+        }
+        for (const [status, label] of [[zwiftStatusParam, 'Zwift'], [stravaStatusParam, 'Strava']] as const) {
+            if (status === 'cancelled' || status === 'expired' || status === 'error') setError(linkError(label, status));
+        }
+    }, [returnedFromZwiftOrStrava, zwiftStatusParam, stravaStatusParam]);
+
+    // Not logged in here (e.g. the login app returned to another browser): remember the link, so
+    // it is finished after the rider logs in.
+    useEffect(() => {
+        if (authLoading || user) return;
+        if ([zwiftStatusParam, stravaStatusParam, discordStatusParam].includes('confirm')) {
+            savePendingLink(`/register?${searchParams.toString()}`);
+        }
+    }, [authLoading, user, zwiftStatusParam, stravaStatusParam, discordStatusParam, searchParams]);
+
+    useEffect(() => {
+        if (!oauthProvider || !oauthStateParam || !codeParam || !user || oauthConfirmed.current) return;
+        oauthConfirmed.current = true;
+        const label = oauthProvider === 'zwift' ? 'Zwift' : 'Strava';
+        (async () => {
+            try {
+                setMessage(`Forbinder ${label}...`);
+                const token = await user.getIdToken();
+                const res = await fetch(`${API_URL}/${oauthProvider}/confirm`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ state: oauthStateParam, code: codeParam }),
+                });
+                const data = await res.json().catch(() => ({}));
+                // "expired" also comes back when an earlier confirm got through but its answer was lost.
+                const connected = data.status === 'connected'
+                    || (data.status === 'expired' && await isConnected(token, oauthProvider));
+                if (connected) {
+                    if (oauthProvider === 'zwift') setZwiftConnected(true); else setStravaConnected(true);
+                    setMessage(`${label} forbundet med succes!`);
+                    setProfileTick((tick) => tick + 1); // a profile read that raced the link sees it now
+                } else {
+                    setMessage('');
+                    setError(linkError(label, data.status));
+                }
+                // The code is spent: drop it from the URL so a refresh does nothing.
+                router.replace('/register', { scroll: false });
+            } catch {
+                // The request never reached the server: keep the URL so a refresh retries.
+                oauthConfirmed.current = false;
+                setMessage('');
+                setError(`${label}-forbindelsen kunne ikke gennemføres. Genindlæs siden for at prøve igen.`);
+            } finally {
+                setLinkingProvider(null);
+            }
+        })();
+    }, [oauthProvider, oauthStateParam, codeParam, user, router]);
+
     useEffect(() => {
         if (!discordStatusParam) return;
         // Back from Discord: same step and in-progress fields as after Strava / Zwift.
@@ -220,7 +308,7 @@ export function useRegistration() {
 
     // Back from Discord: the link is only made when this logged-in rider confirms it.
     useEffect(() => {
-        if (discordStatusParam !== 'confirm' || !discordStateParam || !user || discordConfirmed.current) return;
+        if (discordStatusParam !== 'confirm' || !oauthStateParam || !user || discordConfirmed.current) return;
         discordConfirmed.current = true;
         (async () => {
             try {
@@ -228,7 +316,7 @@ export function useRegistration() {
                 const res = await fetch(`${API_URL}/discord/confirm`, {
                     method: 'POST',
                     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ state: discordStateParam, token: discordTokenParam }),
+                    body: JSON.stringify({ state: oauthStateParam, token: discordTokenParam }),
                 });
                 const data = await res.json().catch(() => ({}));
                 if (data.status === 'connected') {
@@ -246,7 +334,7 @@ export function useRegistration() {
                 setError('Discord-forbindelsen kunne ikke gennemføres. Genindlæs siden for at prøve igen.');
             }
         })();
-    }, [discordStatusParam, discordStateParam, discordTokenParam, user, router]);
+    }, [discordStatusParam, oauthStateParam, discordTokenParam, user, router]);
 
     function showDiscordStatus(status: string) {
         if (status === 'confirm') return; // the confirm effect reports the outcome
@@ -451,6 +539,9 @@ export function useRegistration() {
     return {
         // Auth
         authLoading,
+        needsLogin: !authLoading && !user,
+        linkPending: [zwiftStatusParam, stravaStatusParam, discordStatusParam].includes('confirm'),
+        linkingProvider,
         fetchingProfile,
         // User Data
         name, setName,

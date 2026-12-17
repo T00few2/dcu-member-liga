@@ -21,7 +21,11 @@ def resolve_user_doc_id_from_auth_uid(auth_uid: str) -> str | None:
         mapping = mapping_doc.to_dict() or {}
         mapped_zwift_id = mapping.get("zwiftId")
         if mapped_zwift_id:
-            return str(mapped_zwift_id)
+            # A rider who switched login leaves the old login's mapping behind. Only the
+            # login the profile belongs to now may use it.
+            owner = (db.collection("users").document(str(mapped_zwift_id)).get().to_dict() or {}).get("authUid")
+            if not owner or owner == auth_uid:
+                return str(mapped_zwift_id)
 
     docs = db.collection("users").where("authUid", "==", auth_uid).limit(1).stream()
     for doc in docs:

@@ -31,6 +31,7 @@ from utils.rate_limit import allow, client_ip
 import secrets
 import requests
 from bs4 import BeautifulSoup
+from urllib.parse import urlencode
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,70 @@ def _resolve_user_doc_ref_from_uid(uid: str):
         return None
     return db.collection('users').document(str(user_doc_id))
 
+
+# --- ACCOUNT LINKING (shared by Strava and Zwift) ---
+#
+# The callback links nothing. It hands the one-time code to the browser that approved, and the
+# app posts it to /<provider>/confirm with the logged-in rider's token. The link is only made
+# when that rider is the one who started it, so a link sent to somebody else never attaches
+# their account to the sender's profile.
+
+OAUTH_STATE_MAX_AGE_SECONDS = 600
+
+
+def _oauth_state_expired(state_data: dict) -> bool:
+    created_at = state_data.get('createdAt')
+    if not created_at:
+        return False
+    age = datetime.datetime.now(datetime.timezone.utc) - created_at
+    return age.total_seconds() > OAUTH_STATE_MAX_AGE_SECONDS
+
+
+def _redirect_to_confirm(provider: str, state: str, code: str):
+    query = urlencode({provider: 'confirm', 'state': state, 'code': code})
+    return redirect(f"{FRONTEND_URL}/register?{query}")
+
+
+def _redirect_link_failed(provider: str, status: str):
+    """The rider's own browser is here: send it back to the app, which explains the status."""
+    return redirect(f"{FRONTEND_URL}/register?{urlencode({provider: status})}")
+
+
+def _confirm_link(states_collection: str, link):
+    """Check the logged-in rider against the state, spend the state, then run `link(uid, code)`.
+
+    `link` returns False when the provider rejects the code.
+    """
+    try:
+        decoded = verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({'message': e.message}), e.status_code
+    if not db:
+        return jsonify({'error': 'DB not available'}), 500
+
+    body = request.get_json(silent=True) or {}
+    state, code = str(body.get('state') or ''), str(body.get('code') or '')
+    if not state or not code or '/' in state:
+        return jsonify({'status': 'error', 'message': 'Missing code or state'}), 400
+
+    state_ref = db.collection(states_collection).document(state)
+    state_doc = state_ref.get()
+    if not state_doc.exists:
+        return jsonify({'status': 'expired'}), 410
+    state_data = state_doc.to_dict() or {}
+    state_ref.delete()  # one attempt only, whoever makes it
+
+    uid = decoded['uid']
+    if state_data.get('uid') != uid:
+        logger.warning("%s: confirm by a different user than the one who started the link", states_collection)
+        return jsonify({'status': 'mismatch'}), 403
+    if _oauth_state_expired(state_data):
+        return jsonify({'status': 'expired'}), 410
+    if not link(uid, code):
+        return jsonify({'status': 'error'}), 502
+    return jsonify({'status': 'connected'}), 200
+
+
 # --- STRAVA ---
 
 @integration_bp.route('/strava/login', methods=['GET'])
@@ -142,27 +207,31 @@ def strava_callback():
     state = request.args.get('state')
     error = request.args.get('error')
     
-    if error: return jsonify({'message': f'Strava Error: {error}'}), 400
-    if not code or not state: return jsonify({'message': 'Missing code or state'}), 400
+    if error:
+        return _redirect_link_failed('strava', 'cancelled' if error == 'access_denied' else 'error')
+    if not code or not state:
+        return _redirect_link_failed('strava', 'error')
 
     if not db: return jsonify({'error': 'DB not available'}), 500
 
     state_ref = db.collection('strava_oauth_states').document(state)
     state_doc = state_ref.get()
     if not state_doc.exists:
-        return jsonify({'message': 'Invalid or expired state'}), 400
-    
-    state_data = state_doc.to_dict() or {}
-    uid = state_data.get('uid')
+        return _redirect_link_failed('strava', 'expired')
+    if _oauth_state_expired(state_doc.to_dict() or {}):
+        state_ref.delete()
+        return _redirect_link_failed('strava', 'expired')
 
-    # Reject states older than 10 minutes
-    created_at = state_data.get('createdAt')
-    if created_at:
-        age = datetime.datetime.now(datetime.timezone.utc) - created_at
-        if age.total_seconds() > 600:
-            state_ref.delete()
-            return jsonify({'message': 'OAuth state expired, please try again'}), 400
+    return _redirect_to_confirm('strava', state, code)
 
+
+@integration_bp.route('/strava/confirm', methods=['POST'])
+def strava_confirm():
+    """Finish linking Strava for the logged-in rider who started it."""
+    return _confirm_link('strava_oauth_states', _link_strava)
+
+
+def _link_strava(uid: str, code: str) -> bool:
     # Resolve the canonical user document the same way Zwift OAuth does:
     # auth_mappings → authUid query → fallback to uid.
     # This ensures tokens land at strava_tokens/{zwiftDocId}, not strava_tokens/{authUid}.
@@ -170,36 +239,30 @@ def strava_callback():
     if not user_doc_ref:
         user_doc_ref = db.collection('users').document(uid)
 
-    try:
-        status_code, token_data = strava_service.exchange_code_for_tokens(code)
-        if status_code != 200:
-            return jsonify({'message': 'Failed to get Strava tokens'}), 500
+    status_code, token_data = strava_service.exchange_code_for_tokens(code)
+    if status_code != 200:
+        logger.warning("Strava token exchange failed with status %s", status_code)
+        return False
 
-        # Store tokens in the dedicated collection, keyed by the user doc ID
-        token_ref = db.collection('strava_tokens').document(user_doc_ref.id)
-        token_ref.set({
-            'athlete_id': token_data.get('athlete', {}).get('id'),
-            'access_token': token_data.get('access_token'),
-            'refresh_token': token_data.get('refresh_token'),
-            'expires_at': token_data.get('expires_at'),
-        }, merge=True)
+    # Store tokens in the dedicated collection, keyed by the user doc ID
+    token_ref = db.collection('strava_tokens').document(user_doc_ref.id)
+    token_ref.set({
+        'athlete_id': token_data.get('athlete', {}).get('id'),
+        'access_token': token_data.get('access_token'),
+        'refresh_token': token_data.get('refresh_token'),
+        'expires_at': token_data.get('expires_at'),
+    }, merge=True)
 
-        # Record that Strava is connected in the user doc (no tokens here)
-        user_doc_ref.set(with_schema_version({
-            'connections': {'strava': {'athlete_id': token_data.get('athlete', {}).get('id')}},
-            'updatedAt': firestore.SERVER_TIMESTAMP,
-        }), merge=True)
-        # New power data: the division agent reviews the rider again (riders without a
-        # trusted vELO only; the worker skips everyone else).
-        division_queue.safe_enqueue(db, str(user_doc_ref.id), "strava_connected")
+    # Record that Strava is connected in the user doc (no tokens here)
+    user_doc_ref.set(with_schema_version({
+        'connections': {'strava': {'athlete_id': token_data.get('athlete', {}).get('id')}},
+        'updatedAt': firestore.SERVER_TIMESTAMP,
+    }), merge=True)
+    # New power data: the division agent reviews the rider again (riders without a
+    # trusted vELO only; the worker skips everyone else).
+    division_queue.safe_enqueue(db, str(user_doc_ref.id), "strava_connected")
+    return True
 
-    finally:
-        try:
-            state_ref.delete()
-        except Exception as e:
-            logger.warning(f"Failed to delete OAuth state document: {e}")
-
-    return redirect(f"{FRONTEND_URL}/register?strava=connected")
 
 @integration_bp.route('/strava/deauthorize', methods=['POST'])
 def strava_deauthorize():
@@ -258,7 +321,6 @@ ZWIFT_SIGNIN_MODE = 'signin'
 
 
 def _zwift_signin_redirect(**params):
-    from urllib.parse import urlencode
     return redirect(f"{FRONTEND_URL}/auth/zwift?{urlencode(params)}")
 
 
@@ -448,49 +510,52 @@ def zwift_callback():
                 pass
         if is_signin:
             return _zwift_signin_redirect(error='access_denied' if error == 'access_denied' else 'zwift_error')
-        return jsonify({'message': f'Zwift Error: {error}'}), 400
+        return _redirect_link_failed('zwift', 'cancelled' if error == 'access_denied' else 'error')
     if not code or not state:
-        return jsonify({'message': 'Missing code or state'}), 400
+        return _redirect_link_failed('zwift', 'error')
     if state_data is None:
-        return jsonify({'message': 'Invalid or expired state'}), 400
+        return _redirect_link_failed('zwift', 'expired')
 
-    uid = state_data.get('uid')
+    if _oauth_state_expired(state_data):
+        state_ref.delete()
+        if is_signin:
+            return _zwift_signin_redirect(error='expired_state')
+        return _redirect_link_failed('zwift', 'expired')
 
-    created_at = state_data.get('createdAt')
-    if created_at:
-        age = datetime.datetime.now(datetime.timezone.utc) - created_at
-        if age.total_seconds() > 600:
-            state_ref.delete()
-            if is_signin:
-                return _zwift_signin_redirect(error='expired_state')
-            return jsonify({'message': 'OAuth state expired, please try again'}), 400
-
-    user_doc_ref = None
     if not is_signin:
-        user_doc_ref = _resolve_user_doc_ref_from_uid(uid)
-        if not user_doc_ref:
-            return jsonify({'message': 'Could not resolve user document'}), 400
+        return _redirect_to_confirm('zwift', state, code)
 
     zwift_service = get_zwift_service()
     try:
         fetched = _exchange_and_fetch_profile(zwift_service, code)
         if fetched is None:
-            if is_signin:
-                return _zwift_signin_redirect(error='token_exchange_failed')
-            return jsonify({'message': 'Failed to get Zwift tokens'}), 500
+            return _zwift_signin_redirect(error='token_exchange_failed')
         token_data, profile = fetched
-
-        if is_signin:
-            return _complete_zwift_signin(zwift_service, token_data, profile, state_data.get('intent'))
-
-        _persist_zwift_connection(zwift_service, user_doc_ref, uid, token_data, profile)
+        return _complete_zwift_signin(zwift_service, token_data, profile, state_data.get('intent'))
     finally:
         try:
             state_ref.delete()
         except Exception as exc:
             logger.warning(f"Failed to delete Zwift OAuth state document: {exc}")
 
-    return redirect(f"{FRONTEND_URL}/register?zwift=connected")
+
+@integration_bp.route('/zwift/confirm', methods=['POST'])
+def zwift_confirm():
+    """Finish connecting Zwift for the logged-in rider who started it."""
+    return _confirm_link('zwift_oauth_states', _link_zwift)
+
+
+def _link_zwift(uid: str, code: str) -> bool:
+    user_doc_ref = _resolve_user_doc_ref_from_uid(uid)
+    if not user_doc_ref:
+        return False
+    zwift_service = get_zwift_service()
+    fetched = _exchange_and_fetch_profile(zwift_service, code)
+    if fetched is None:
+        return False
+    token_data, profile = fetched
+    _persist_zwift_connection(zwift_service, user_doc_ref, uid, token_data, profile)
+    return True
 
 
 @integration_bp.route('/zwift/deauthorize', methods=['POST'])
