@@ -778,9 +778,11 @@ def _zwift_subscription_ended(zwift_service, access_token: str | None) -> bool:
     return status in (404, 410)
 
 
-# Zwift sends a few hundred bytes from a handful of addresses, 70 events a minute after a race.
+# Real traffic peaks at 70 events a minute in total and 14 for one rider, a few hundred bytes each.
+# An event costs at most two Zwift calls, so one address stays under Zwift's 250 calls a minute.
 WEBHOOK_MAX_BYTES = 20_000
-WEBHOOK_LIMIT_PER_MINUTE = 300
+WEBHOOK_LIMIT_PER_MINUTE = 120
+WEBHOOK_RIDER_LIMIT_PER_MINUTE = 20
 
 
 def _webhook_activity_id(activity_id) -> str | None:
@@ -796,7 +798,8 @@ def zwift_webhook():
 
     if not allow(f"zwift-webhook:{client_ip()}", limit=WEBHOOK_LIMIT_PER_MINUTE, window_seconds=60):
         return jsonify({'message': 'Too many requests'}), 429
-    if len(request.get_data()) > WEBHOOK_MAX_BYTES:
+    # The declared size first, so a huge body is never read.
+    if (request.content_length or 0) > WEBHOOK_MAX_BYTES or len(request.get_data()) > WEBHOOK_MAX_BYTES:
         return jsonify({'message': 'Payload too large'}), 413
 
     payload = request.get_json(silent=True)
@@ -811,6 +814,11 @@ def zwift_webhook():
     notif_type = payload.get('notificationType')
     user_id = payload.get('userId')
     activity_id = payload.get('activityId')
+
+    if user_id and not allow(
+        f"zwift-webhook-rider:{str(user_id)[:64]}", limit=WEBHOOK_RIDER_LIMIT_PER_MINUTE, window_seconds=60
+    ):
+        return jsonify({'message': 'Too many requests'}), 429
 
     db.collection('zwift_webhooks').document(str(notification_id)).set(with_schema_version({
         'notificationId': notification_id,
@@ -827,10 +835,6 @@ def zwift_webhook():
             logger.warning("Ignored ActivitySaved webhook %s: invalid activityId", notification_id)
             return '', 204
         try:
-            stored = db.collection('zwift_activities').document(activity_id).get().to_dict() or {}
-            if stored.get('userId') and stored['userId'] != user_id:
-                logger.warning("Ignored ActivitySaved webhook %s: activity belongs to another rider", notification_id)
-                return '', 204
             token_docs = (
                 db.collection('zwift_tokens')
                 .where('zwiftUserId', '==', user_id)
@@ -846,13 +850,22 @@ def zwift_webhook():
                 if access_token:
                     activity = zwift_service.get_user_activity(str(activity_id), access_token)
                     if activity:
-                        db.collection('zwift_activities').document(str(activity_id)).set(with_schema_version({
-                            'activityId': str(activity_id),
-                            'userId': user_id,
+                        activity_ref = db.collection('zwift_activities').document(activity_id)
+                        owner = (activity_ref.get().to_dict() or {}).get('userId')
+                        update = {
+                            'activityId': activity_id,
                             'source': 'webhook',
                             'data': activity,
                             'updatedAt': firestore.SERVER_TIMESTAMP,
-                        }), merge=True)
+                        }
+                        if owner and owner != user_id:
+                            # Zwift does not say whose activity it is, and anyone can post here. Link
+                            # both riders, so neither can lock the other out.
+                            logger.warning("Activity %s claimed by a second rider", activity_id)
+                            update['otherUserIds'] = firestore.ArrayUnion([user_id])
+                        else:
+                            update['userId'] = user_id
+                        activity_ref.set(with_schema_version(update), merge=True)
                         # Try to link activity to a league race and trigger DR if required
                         _try_link_and_verify_activity(db, str(activity_id), user_doc_id, str(user_id))
                     if token_owner_id != user_doc_id:

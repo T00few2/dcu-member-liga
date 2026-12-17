@@ -494,7 +494,7 @@ The following `notificationType` values are sent to registered callback URLs:
 | `WorkoutProgressChanged` | Status update for a scheduled workout | ❌ Not handled (irrelevant for race league) |
 
 **Note:** All types confirmed from official `SubscriptionDto` schema and endpoint example responses. Both the racing-score and power-curve subscription endpoints explicitly return `subscriptionType: "RacingScoreUpdated"` — a single notification covers both.
-All raw webhook payloads are always logged to the `zwift_webhooks` Firestore collection regardless of type.
+Valid webhook payloads are logged to the `zwift_webhooks` Firestore collection regardless of type. Events with an invalid `notificationId`, over 20 KB or over the rate limits (120 a minute per address, 20 per rider) are refused and not logged.
 
 #### Subscription endpoints (per type)
 - Activity: `POST/DELETE /api/thirdparty/activity/subscribe`

@@ -620,6 +620,7 @@
       "_id": "16889999",
       "activityId": "16889999",
       "userId": "fdddaae1-1015-4bf4-8aaa-7d9e0d7e4ead",
+      "otherUserIds": ["0b7c3b1e-1111-4222-8333-444455556666"],
       "source": "webhook",
       "data": {
         "activityName": "Watopia Group Ride",

@@ -7,6 +7,7 @@ from firebase_admin import firestore
 
 from authz import AuthzError, verify_user_token
 from extensions import db
+from services.post_comments import CommentError, delete_comment, report_comment
 from services.post_reactions import ReactionError, toggle_reaction
 from services.user_service import UserService
 
@@ -63,6 +64,39 @@ def create_comment(post_id: str):
     batch.commit()
 
     return jsonify({"id": comment_ref.id}), 201
+
+
+def _change_comment(action: str, post_id: str, change):
+    """Run change(decoded_token) for a signed-in user and turn its errors into a response."""
+    try:
+        decoded_token = verify_user_token(request)
+    except AuthzError as e:
+        return jsonify({"message": e.message}), e.status_code
+
+    if not db:
+        return jsonify({"message": "Database not available"}), 500
+
+    try:
+        change(decoded_token)
+    except CommentError as e:
+        return jsonify({"message": e.message}), e.status_code
+    except Exception:
+        logger.exception("Could not %s a comment on post %s", action, post_id)
+        return jsonify({"message": f"Could not {action} comment"}), 500
+    return "", 204
+
+
+@posts_bp.route("/posts/<post_id>/comments/<comment_id>", methods=["DELETE"])
+def remove_comment(post_id: str, comment_id: str):
+    """Delete your own comment, or any comment as an admin."""
+    return _change_comment("delete", post_id, lambda token: delete_comment(
+        db, post_id, comment_id, token["uid"], token.get("admin") is True))
+
+
+@posts_bp.route("/posts/<post_id>/comments/<comment_id>/report", methods=["POST"])
+def flag_comment(post_id: str, comment_id: str):
+    """Report a comment to the admins."""
+    return _change_comment("report", post_id, lambda _token: report_comment(db, post_id, comment_id))
 
 
 @posts_bp.route("/posts/<post_id>/reactions", methods=["POST", "OPTIONS"])

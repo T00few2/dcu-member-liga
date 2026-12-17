@@ -55,14 +55,11 @@ def _iter_activities_for_user_ids(db: object, candidate_user_ids: list[str], lim
             query_values.append(int(user_id))
 
         for query_value in query_values:
-            docs = (
-                db.collection("zwift_activities")
-                .where("userId", "==", query_value)
-                .stream()
-            )
-            for doc in docs:
-                if doc.id not in seen_docs:
-                    seen_docs[doc.id] = doc
+            for field, op in (("userId", "=="), ("otherUserIds", "array_contains")):
+                docs = db.collection("zwift_activities").where(field, op, query_value).stream()
+                for doc in docs:
+                    if doc.id not in seen_docs:
+                        seen_docs[doc.id] = doc
 
     newest = sorted(seen_docs.values(), key=lambda doc: _activity_recency_key(doc.id), reverse=True)
     if limit is not None and limit >= 0:

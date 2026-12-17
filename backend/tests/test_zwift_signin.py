@@ -97,8 +97,9 @@ def _deep_merge(target, src):
 
 
 class _Query:
-    def __init__(self, db, collection, field, value):
+    def __init__(self, db, collection, field, value, contains=False):
         self._db, self._collection, self._field, self._value = db, collection, field, value
+        self._contains = contains
         self._limit = None
 
     def limit(self, n):
@@ -108,7 +109,10 @@ class _Query:
     def stream(self):
         out = []
         for (coll, doc_id), (data, _ts) in list(self._db.store.items()):
-            if coll == self._collection and data and data.get(self._field) == self._value:
+            if coll != self._collection or not data:
+                continue
+            found = data.get(self._field)
+            if (self._value in (found or [])) if self._contains else found == self._value:
                 out.append(_DocRef(self._db, coll, doc_id).get())
         return iter(out[: self._limit] if self._limit else out)
 
@@ -121,8 +125,8 @@ class _Collection:
         return _DocRef(self._db, self._name, str(doc_id))
 
     def where(self, field, op, value):
-        assert op == "=="
-        return _Query(self._db, self._name, field, value)
+        assert op in ("==", "array_contains")
+        return _Query(self._db, self._name, field, value, contains=op != "==")
 
     def stream(self):
         return [

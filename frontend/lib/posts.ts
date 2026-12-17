@@ -12,8 +12,6 @@ import {
     limit,
     serverTimestamp,
     Timestamp,
-    increment,
-    writeBatch,
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
 import { Post, Comment } from '@/types/posts';
@@ -184,15 +182,27 @@ export async function addComment(postId: string, input: { uid: string; displayNa
     return data.id;
 }
 
+/** Comments are changed by the backend: riders have no write access to them in Firestore. */
+async function changeComment(path: string, method: 'POST' | 'DELETE'): Promise<void> {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error('Not authenticated');
+    const idToken = await currentUser.getIdToken();
+    const res = await fetch(`${API_URL}/posts/${path}`, {
+        method,
+        headers: { 'Authorization': `Bearer ${idToken}` },
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || 'Failed to change comment');
+    }
+}
+
 export async function reportComment(postId: string, commentId: string): Promise<void> {
-    await updateDoc(doc(db, 'posts', postId, 'comments', commentId), { reported: true });
+    await changeComment(`${postId}/comments/${commentId}/report`, 'POST');
 }
 
 export async function deleteComment(postId: string, commentId: string): Promise<void> {
-    const batch = writeBatch(db);
-    batch.delete(doc(db, 'posts', postId, 'comments', commentId));
-    batch.update(doc(db, 'posts', postId), { commentCount: increment(-1) });
-    await batch.commit();
+    await changeComment(`${postId}/comments/${commentId}`, 'DELETE');
 }
 
 /** The signed-in user's reactions on a post. Empty when signed out or when they have none. */
