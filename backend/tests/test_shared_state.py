@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -184,3 +185,33 @@ def test_a_failed_build_frees_the_claim():
     with pytest.raises(ValueError):
         ss.cached(db, "k", 60, lambda: (_ for _ in ()).throw(ValueError("x")))
     assert ss.cached(db, "k", 60, lambda: "ok") == "ok"
+
+
+def test_forget_makes_the_next_call_build_a_new_value():
+    db = FakeFirestore()
+    builds = []
+    ss.cached(db, "k", 300, lambda: builds.append(1) or len(builds), keep_local=False)
+    assert ss.cached(db, "k", 300, lambda: builds.append(1) or len(builds), keep_local=False) == 1
+    ss.forget(db, "k", now=time.time() - 1)  # a moment ago (Windows' clock can repeat a value)
+    assert ss.cached(db, "k", 300, lambda: builds.append(1) or len(builds), keep_local=False) == 2
+    assert ss.cached(db, "k", 300, lambda: builds.append(1) or len(builds), keep_local=False) == 2
+
+
+def test_without_local_copies_forget_reaches_every_server():
+    db = FakeFirestore()
+    ss.cached(db, "k", 300, lambda: "old", keep_local=False)
+    ss.forget(db, "k")  # on another server: this one keeps no copy of its own to miss it
+    assert ss.cached(db, "k", 300, lambda: "new", keep_local=False) == "new"
+
+
+def test_a_value_built_before_a_forget_is_not_stored():
+    db = FakeFirestore()
+    ss.cached(db, "k", 300, lambda: "old", keep_local=False)
+    ss.forget(db, "k", now=1)  # ran out long ago, so the next call rebuilds
+
+    def build_while_a_rider_changes():
+        ss.forget(db, "k")  # an admin moves a rider while this server reads the riders
+        return "built from old data"
+
+    assert ss.cached(db, "k", 300, build_while_a_rider_changes, keep_local=False) == "built from old data"
+    assert ss.cached(db, "k", 300, lambda: "fresh", keep_local=False) == "fresh"

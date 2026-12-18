@@ -55,7 +55,9 @@ def _fetch(app: Flask, monkeypatch: pytest.MonkeyPatch, users: list) -> list:
     monkeypatch.setattr(users_stats_routes, "_load_liga_settings", lambda _db: {})
     monkeypatch.setattr(users_stats_routes, "_resolve_categories", lambda _s: [])
     monkeypatch.setattr(users_stats_routes, "serialize_liga_category", lambda *_a, **_k: None)
-    users_stats_routes._participants_cache.clear()
+    monkeypatch.setattr(
+        users_stats_routes.shared_state, "cached", lambda _db, _key, _ttl, build, **_kw: build()
+    )
 
     service = MagicMock()
     service.get_all_participants.return_value = users
@@ -188,7 +190,6 @@ def test_drops_a_padded_5s_effort_only_when_nothing_clean_anchors_it(app, monkey
 def test_lookup_returns_club_category_and_weight_only(app, monkeypatch):
     rider = _user("42", {"weightInGrams": 70000}, {"relevantCpEfforts": _relevant({60: 400})})
     _fetch(app, monkeypatch, [rider])
-    monkeypatch.setattr(users_stats_routes.shared_state, "cached", lambda _db, _key, _ttl, build: build())
 
     response = app.test_client().get("/participants/lookup", headers={"Authorization": "Bearer t"})
 
@@ -198,14 +199,22 @@ def test_lookup_returns_club_category_and_weight_only(app, monkeypatch):
     }
 
 
-def test_rows_are_cached_between_requests(app, monkeypatch):
+def test_rows_are_shared_and_read_with_the_field_mask(app, monkeypatch):
     rider = _user("7", {"weightInGrams": 70000}, {})
     _fetch(app, monkeypatch, [rider])
     service = users_stats_routes.UserService
+    calls = []
 
-    app.test_client().get("/participants?limit=2000", headers={"Authorization": "Bearer t"})
+    def cached(_db, key, ttl, build, **kwargs):
+        calls.append((key, ttl, kwargs))
+        return build()
+
+    monkeypatch.setattr(users_stats_routes.shared_state, "cached", cached)
     app.test_client().get("/participants?limit=2000", headers={"Authorization": "Bearer t"})
 
-    # The first _fetch used limit 1000; both limit-2000 calls share one read.
-    assert service.get_all_participants.call_count == 2
-    assert service.get_all_participants.call_args.kwargs["fields"] == users_stats_routes.PARTICIPANT_FIELDS
+    # One shared copy for every server, re-read on each request so a refresh reaches all.
+    assert calls == [("participants", users_stats_routes.PARTICIPANTS_TTL_SECONDS, {"keep_local": False})]
+    assert service.get_all_participants.call_args.kwargs == {
+        "limit": users_stats_routes.MAX_PARTICIPANTS,
+        "fields": users_stats_routes.PARTICIPANT_FIELDS,
+    }
