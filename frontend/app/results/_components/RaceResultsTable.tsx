@@ -199,8 +199,8 @@ export default function RaceResultsTable({
                         <table className="w-full text-left text-sm whitespace-nowrap">
                             <thead className="bg-[#E7E3D6] text-slate-800 border-b-2 border-slate-300">
                                 <tr>
-                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-2 py-3 text-center`}>Pos</th>
-                                    <th className={`${STICKY_NAME} bg-[#E7E3D6] px-3 sm:px-4 py-3`}>Rytter</th>
+                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-1 sm:px-2 py-3 text-center`}>Pos</th>
+                                    <th className={`${STICKY_NAME} bg-[#E7E3D6] px-2 sm:px-4 py-3`}>Rytter</th>
                                     <th className="px-4 py-3">Klub</th>
                                     <th className="px-4 py-3 text-right">Tid</th>
                                     {sprintColumns.map(sprintKey => (
@@ -240,8 +240,8 @@ export default function RaceResultsTable({
                                         className={rowClass(rider.zwiftId === highlightZwiftId)}
                                         aria-current={rider.zwiftId === highlightZwiftId ? 'true' : undefined}
                                     >
-                                        <td className={`${STICKY_RANK} bg-inherit px-2 py-3 text-center font-medium text-muted-foreground`}>{isTransfer && rider.finishRank ? rider.finishRank : idx + 1}</td>
-                                        <td className={`${STICKY_NAME} bg-inherit px-3 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
+                                        <td className={`${STICKY_RANK} bg-inherit px-1 sm:px-2 py-3 text-center font-medium text-muted-foreground`}>{isTransfer && rider.finishRank ? rider.finishRank : idx + 1}</td>
+                                        <td className={`${STICKY_NAME} bg-inherit px-2 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
                                             <span className="inline-flex flex-wrap items-center">
                                                 {rider.name}
                                                 <DeclassifiedBadge show={isDeclassified} />
