@@ -322,8 +322,8 @@ export default function RaceCard({
     // Show a category hint when multiple categories share the same Zwift event so the user
     // knows which category to select after clicking the race pass link.
     const categoryHint = (() => {
-        // Until the admin confirms the vELO2 grouping (some may be merged), show TBD.
-        if (velo2Race) return specialInfo?.confirmed && specialInfo.division ? specialInfo.division : 'TBD';
+        // Until the admin confirms the vELO2 grouping (some may be merged), the division is not set yet.
+        if (velo2Race) return specialInfo?.confirmed && specialInfo.division ? specialInfo.division : 'division følger';
         if (race.eventMode === 'single' && (race.singleModeCategories?.length ?? 0) > 1) {
             return userSingleConfig?.category || userCategory || null;
         }
@@ -452,16 +452,17 @@ export default function RaceCard({
                         </div>
                     </div>
                     <div className="bg-muted/30 px-4 py-2 rounded-lg text-right">
-                        <div className="font-semibold text-card-foreground">{race.map || 'TBD'}</div>
+                        <div className="font-semibold text-card-foreground">{race.map || 'Rute følger'}</div>
                         <div className="text-sm text-muted-foreground flex items-center justify-end gap-1">
-                            {race.routeName || 'TBD'}
+                            {race.routeName || ''}
                             {race.routeName && (
                                 <a
                                     href={getZwiftInsiderUrl(race.routeName)}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-xs text-primary hover:underline"
-                                    title="View on ZwiftInsider"
+                                    className="inline-block -my-1 px-1 py-1 text-xs text-primary hover:underline"
+                                    title="Se ruten på ZwiftInsider"
+                                    aria-label={`Se ${race.routeName} på ZwiftInsider (åbner nyt vindue)`}
                                 >
                                     (ZI ↗)
                                 </a>
@@ -474,19 +475,19 @@ export default function RaceCard({
                     <div className="bg-muted/20 p-3 rounded text-center">
                         <div className="text-muted-foreground text-xs uppercase tracking-wide mb-1">Distance</div>
                         <div className="font-semibold text-card-foreground">
-                            {race.routeName ? `${displayDistanceKm} km` : 'TBD'}
+                            {race.routeName ? `${displayDistanceKm} km` : 'Følger'}
                         </div>
                     </div>
                     <div className="bg-muted/20 p-3 rounded text-center">
                         <div className="text-muted-foreground text-xs uppercase tracking-wide mb-1">Højdemeter</div>
                         <div className="font-semibold text-card-foreground">
-                            {race.routeName ? `${race.totalElevation ?? 0} m` : 'TBD'}
+                            {race.routeName ? `${race.totalElevation ?? 0} m` : 'Følger'}
                         </div>
                     </div>
                     <div className="bg-muted/20 p-3 rounded text-center flex flex-col justify-center">
                         <div className="text-muted-foreground text-xs uppercase tracking-wide mb-1">Omgange</div>
                         <div className="font-semibold text-card-foreground flex justify-center items-center h-full">
-                            {race.routeName ? omgangeDisplay : 'TBD'}
+                            {race.routeName ? omgangeDisplay : 'Følger'}
                         </div>
                     </div>
                     <Link
@@ -606,7 +607,7 @@ export default function RaceCard({
                                                     <p className="font-bold">
                                                         Tilmeldt, men du kan ikke køre
                                                         {categoryHint && (
-                                                            <span className="font-medium text-amber-800/80 dark:text-amber-300/80">
+                                                            <span className="font-medium text-amber-800 dark:text-amber-300">
                                                                 {' · '}{categoryHint}
                                                             </span>
                                                         )}
@@ -622,7 +623,7 @@ export default function RaceCard({
                                                 type="button"
                                                 onClick={() => setShowUnsignupConfirm(true)}
                                                 disabled={signupState === 'loading'}
-                                                className="shrink-0 text-xs font-semibold underline underline-offset-2 transition disabled:opacity-60 text-amber-900/70 dark:text-amber-200/70 hover:text-red-700 dark:hover:text-red-400"
+                                                className="shrink-0 -my-2 px-2 py-2 text-sm font-semibold underline underline-offset-2 transition disabled:opacity-60 text-amber-900 dark:text-amber-200 hover:text-red-700 dark:hover:text-red-400"
                                             >
                                                 {signupState === 'loading' ? 'Afmelder...' : 'Afmeld'}
                                             </button>
@@ -649,7 +650,7 @@ export default function RaceCard({
                                                 <span>
                                                     Tilmeldt
                                                     {categoryHint && (
-                                                        <span className="font-medium text-green-700/80 dark:text-green-400/80">
+                                                        <span className="font-medium text-green-800 dark:text-green-300">
                                                             {' · '}{categoryHint}
                                                         </span>
                                                     )}
@@ -659,7 +660,7 @@ export default function RaceCard({
                                                 type="button"
                                                 onClick={() => setShowUnsignupConfirm(true)}
                                                 disabled={signupState === 'loading'}
-                                                className="shrink-0 text-xs font-semibold underline underline-offset-2 transition disabled:opacity-60 text-green-800/70 dark:text-green-300/70 hover:text-red-700 dark:hover:text-red-400"
+                                                className="shrink-0 -my-2 px-2 py-2 text-sm font-semibold underline underline-offset-2 transition disabled:opacity-60 text-green-900 dark:text-green-200 hover:text-red-700 dark:hover:text-red-400"
                                             >
                                                 {signupState === 'loading' ? 'Afmelder...' : 'Afmeld'}
                                             </button>

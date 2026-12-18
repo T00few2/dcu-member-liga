@@ -8,6 +8,8 @@ import { useToast } from '@/components/ToastProvider';
 import { API_URL } from '@/lib/api';
 import type { ClubKitPayload } from '@/lib/clubKitCopy';
 import { savePendingLink } from '@/lib/pendingLink';
+import { loadProfile } from '@/lib/profileFetch';
+import { useQueryClient } from '@tanstack/react-query';
 
 function linkError(label: string, status?: string): string {
     if (status === 'cancelled') return `${label}-forbindelsen blev afbrudt.`;
@@ -25,6 +27,7 @@ async function isConnected(token: string, provider: 'zwift' | 'strava'): Promise
 export function useRegistration() {
     const { user, loading: authLoading, refreshProfile, isZwiftOnlyLogin } = useAuth();
     const { showToast } = useToast();
+    const queryClient = useQueryClient();
     const router = useRouter();
     const searchParams = useSearchParams();
     const stravaStatusParam = searchParams.get('strava');
@@ -113,11 +116,11 @@ export function useRegistration() {
         fetch(`${API_URL}/clubs`)
             .then(res => res.json())
             .then(d => { setClubs(d.clubs || []); setLoadingClubs(false); })
-            .catch(() => { setClubsError('Failed to load clubs'); setLoadingClubs(false); });
+            .catch(() => { setClubsError('Kunne ikke hente klubber. Genindlæs siden.'); setLoadingClubs(false); });
         fetch(`${API_URL}/trainers`)
             .then(res => res.json())
             .then(d => { setTrainers(d.trainers || []); setLoadingTrainers(false); })
-            .catch(() => { setTrainersError('Failed to load trainers'); setLoadingTrainers(false); });
+            .catch(() => { setTrainersError('Kunne ikke hente hometrainere. Genindlæs siden.'); setLoadingTrainers(false); });
     }, []);
 
     // Keep in-progress rider info locally so OAuth redirects and reloads do not wipe input.
@@ -139,12 +142,11 @@ export function useRegistration() {
         const fetchProfile = async () => {
             if (!user) return;
             try {
-                const idToken = await user.getIdToken();
-                const res = await fetch(`${API_URL}/profile`, {
-                    headers: { 'Authorization': `Bearer ${idToken}` },
-                });
-                if (res.ok) {
-                    const data = await res.json();
+                // Sign-in has just read the profile: reuse that answer instead of a second
+                // round trip. After a link (profileTick > 0) ask the server again.
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const data = await loadProfile<any>(queryClient, user, profileTick > 0 ? 0 : 60_000);
+                if (data) {
                     setRequiredDataPolicyVersion(data.requiredDataPolicyVersion || null);
                     setRequiredPublicResultsConsentVersion(data.requiredPublicResultsConsentVersion || null);
                     setEmail(data.email || '');
@@ -196,7 +198,7 @@ export function useRegistration() {
             }
         };
         if (user && !authLoading) fetchProfile();
-    }, [user, authLoading, profileTick]);
+    }, [user, authLoading, profileTick, queryClient]);
 
     useEffect(() => {
         if (stravaStatusParam === 'connected') {

@@ -66,7 +66,7 @@ export default function ConsentPage() {
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Loading...</div>;
+  if (loading) return <div className="p-8 text-center">Indlæser...</div>;
   if (!user) return null;
 
   return (

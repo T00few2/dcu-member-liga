@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
-import { API_URL } from '@/lib/api';
+import { fetchProfileData, profileQueryKey } from '@/lib/profileFetch';
 
 interface LigaCategory {
     category: string;
@@ -62,15 +62,9 @@ export function useProfileQuery() {
     return useQuery<ProfileData | null>({
         // Scoped by uid so one rider's cached profile is never shown to the next.
         // invalidateQueries({ queryKey: ['profile'] }) still matches by prefix.
-        queryKey: ['profile', user?.uid ?? null],
-        queryFn: async () => {
-            const token = await user!.getIdToken();
-            const res = await fetch(`${API_URL}/profile`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
-            if (!res.ok) return null;
-            return res.json();
-        },
+        // Same key and request as the sign-in read in auth-context, so the two share one call.
+        queryKey: profileQueryKey(user?.uid),
+        queryFn: () => fetchProfileData<ProfileData>(user!),
         enabled: !!user,
         staleTime: 5 * 60_000,
     });

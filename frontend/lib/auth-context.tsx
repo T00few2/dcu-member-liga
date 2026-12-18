@@ -15,6 +15,7 @@ import { isInAppBrowser } from './browser-detection';
 import { useToast } from '@/components/ToastProvider';
 import { usePathname, useRouter } from 'next/navigation';
 import { API_URL } from './api';
+import { loadProfile } from './profileFetch';
 
 /** A rider's division in one vELO2 special event (from GET /profile). */
 export interface SpecialDivisionInfo {
@@ -125,16 +126,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = useCallback(async (currentUser: User) => {
     try {
-      const idToken = await currentUser.getIdToken();
-      const res = await fetch(`${API_URL}/profile`, {
-        headers: {
-          'Authorization': `Bearer ${idToken}`
-        }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        // Same payload as useProfileQuery: seed it so pages skip a second /profile call.
-        queryClient.setQueryData(['profile', currentUser.uid], data);
+      // Through the shared cache: a page's useProfileQuery that starts at the same time joins
+      // this request instead of sending its own, and later readers reuse the answer.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await loadProfile<any>(queryClient, currentUser, 0);
+      if (data) {
         setIsRegistered(!!data.registered);
         setHasSeenWelcomeModal(!!data.welcomeSeen);
         setWeightVerificationStatus(data.weightVerificationStatus || 'none');

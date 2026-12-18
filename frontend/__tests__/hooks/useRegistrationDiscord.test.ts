@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { queryWrapper } from '../helpers/queryWrapper';
 import { renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('@/lib/firebase', () => ({ app: {}, auth: {}, db: {}, storage: {} }));
@@ -38,7 +39,7 @@ describe('useRegistration – Discord confirm', () => {
 
     it('confirms the link with the logged-in rider token', async () => {
         const fetchMock = mockFetch({ status: 200, body: { status: 'connected', username: 'Rider' } });
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.discordUsername).toBe('Rider'));
         const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/discord/confirm'))!;
         const init = call[1] as RequestInit;
@@ -51,7 +52,7 @@ describe('useRegistration – Discord confirm', () => {
 
     it('shows an error when the link was started by another account', async () => {
         mockFetch({ status: 403, body: { status: 'mismatch' } });
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.error).toMatch(/startet af en anden konto/));
         expect(result.current.discordUsername).toBeNull();
     });
@@ -61,14 +62,14 @@ describe('useRegistration – Discord confirm', () => {
         localStorage.setItem('temp_reg_name', 'Draft Name');
         localStorage.setItem('temp_reg_club', 'Draft Club');
         mockFetch({ status: 404, body: {} });
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.name).toBe('Draft Name'));
         expect(localStorage.getItem('temp_reg_name')).toBe('Draft Name');
     });
 
     it('keeps the confirm URL for a retry when the request never reaches the server', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.error).toMatch(/Genindlæs siden/));
         expect(replace).not.toHaveBeenCalled();
     });

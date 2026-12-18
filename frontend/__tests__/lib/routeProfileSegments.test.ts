@@ -308,6 +308,24 @@ describe('withLeadInElevation', () => {
         expect(joined.altitude).toEqual([38, 48, 40, 50, 45]);
     });
 
+    it('stretches a short profile to the official lead-in, so the lap starts where the table says', () => {
+        const joined = withLeadInElevation(
+            [0, 1000],
+            [40, 50],
+            { distance: [0, 500, 1000], altitude: [10, 20, 30] },
+            1500,
+        );
+        expect(joined.leadInM).toBe(1500);
+        expect(joined.distance).toEqual([0, 750, 1500, 2500]);
+    });
+
+    it('draws a flat lead-in when the route has one but no profile', () => {
+        const joined = withLeadInElevation([0, 1000], [40, 50], null, 2300);
+        expect(joined.leadInM).toBe(2300);
+        expect(joined.distance).toEqual([0, 2300, 3300]);
+        expect(joined.altitude).toEqual([40, 40, 50]);
+    });
+
     it('leaves a lap unchanged when there is no lead-in', () => {
         const joined = withLeadInElevation([0, 1000], [10, 12], { distance: [], altitude: [] });
         expect(joined.leadInM).toBe(0);

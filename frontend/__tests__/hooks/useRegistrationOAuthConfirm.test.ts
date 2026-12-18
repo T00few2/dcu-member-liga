@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { queryWrapper } from '../helpers/queryWrapper';
 import { renderHook, waitFor } from '@testing-library/react';
 
 vi.mock('@/lib/firebase', () => ({ app: {}, auth: {}, db: {}, storage: {} }));
@@ -38,7 +39,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
     it('finishes the link once as the logged-in rider and keeps the typed fields', async () => {
         localStorage.setItem('temp_reg_name', 'Draft Name');
         const fetchMock = mockConfirm(200, { status: 'connected' });
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.message).toBe(`${label} forbundet med succes!`));
         expect(provider === 'zwift' ? result.current.zwiftConnected : result.current.stravaConnected).toBe(true);
         const calls = fetchMock.mock.calls.filter(([u]) => String(u).endsWith(`/${provider}/confirm`));
@@ -57,7 +58,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
         ['error', 502, /mislykkedes/],
     ])('shows an error for %s', async (status, http, text) => {
         mockConfirm(http, { status });
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.error).toMatch(text));
         expect(result.current.zwiftConnected).toBe(false);
         expect(result.current.stravaConnected).toBe(false);
@@ -65,7 +66,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
 
     it('keeps the URL for a retry when the request never reaches the server', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.error).toMatch(/Genindlæs siden/));
         expect(replace).not.toHaveBeenCalled();
     });
@@ -80,7 +81,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
             if (String(url).endsWith('/profile')) return { ok: true, status: 200, json: async () => ({ hasDraft: true, name: 'Draft Name', club: '', trainer: '', zwiftConnected: linked, stravaConnected: linked }) };
             return { ok: true, status: 200, json: async () => ({}) };
         }));
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(replace).toHaveBeenCalled());
         await waitFor(() => expect(result.current.fetchingProfile).toBe(false));
         await new Promise(r => setTimeout(r, 20));
@@ -94,7 +95,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
         vi.stubGlobal('fetch', vi.fn(async (url: string) => String(url).endsWith('/confirm')
             ? { ok: false, status: 410, json: async () => ({ status: 'expired' }) }
             : { ok: true, status: 200, json: async () => ({ zwiftConnected: true, stravaConnected: true }) }));
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.message).toBe(`${label} forbundet med succes!`));
         expect(result.current.error).toBe('');
     });
@@ -102,7 +103,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
     it('asks for a login and saves the link when nobody is logged in', async () => {
         user = null;
         const fetchMock = mockConfirm(200, { status: 'connected' });
-        const { result, rerender } = renderHook(() => useRegistration());
+        const { result, rerender } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         expect(result.current.needsLogin).toBe(true);
         expect(result.current.linkPending).toBe(true);
         expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/confirm'))).toBe(false);
@@ -116,7 +117,7 @@ describe.each([['zwift', 'Zwift'], ['strava', 'Strava']])('useRegistration – %
     it('explains a cancelled login', async () => {
         params = new URLSearchParams(`${provider}=cancelled`);
         mockConfirm(200, {});
-        const { result } = renderHook(() => useRegistration());
+        const { result } = renderHook(() => useRegistration(), { wrapper: queryWrapper() });
         await waitFor(() => expect(result.current.error).toBe(`${label}-forbindelsen blev afbrudt.`));
     });
 });

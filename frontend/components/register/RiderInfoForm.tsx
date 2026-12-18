@@ -121,8 +121,9 @@ export default function RiderInfoForm({
 
                 {/* Name */}
                 <div>
-                    <label className="block font-semibold text-card-foreground mb-1">Fulde navn</label>
+                    <label htmlFor="rider-name" className="block font-semibold text-card-foreground mb-1">Fulde navn</label>
                     <input
+                        id="rider-name"
                         type="text"
                         value={name}
                         onChange={e => !readOnly && setName(e.target.value)}
@@ -134,7 +135,7 @@ export default function RiderInfoForm({
 
                 {/* Club */}
                 <div>
-                    <label className="block font-semibold text-card-foreground mb-1">DCU Klub</label>
+                    <label htmlFor="rider-club" className="block font-semibold text-card-foreground mb-1">DCU Klub</label>
                     {loadingClubs ? (
                         <p className="text-sm text-muted-foreground">Indlæser klubber...</p>
                     ) : clubsError ? (
@@ -158,6 +159,7 @@ export default function RiderInfoForm({
                                     <>
                                         <input
                                             ref={clubInputRef}
+                                            id="rider-club"
                                             type="text"
                                             value={clubSearch}
                                             onChange={(e) => {
@@ -214,7 +216,7 @@ export default function RiderInfoForm({
                             {club && !readOnly && (
                                 <button
                                     onClick={() => { setClub(''); setClubSearch(''); setShowClubList(true); setIsDropdownOpenedWithoutTyping(true); setFocusedClubIndex(-1); clubInputRef.current?.focus(); }}
-                                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                    className="absolute right-1 top-1/2 -translate-y-1/2 p-2 text-muted-foreground hover:text-foreground"
                                     type="button"
                                     aria-label="Ryd klub"
                                 >
@@ -238,7 +240,7 @@ export default function RiderInfoForm({
 
                 {/* Trainer */}
                 <div>
-                    <label className="block font-semibold text-card-foreground mb-1">Hometrainer / Wattmåler</label>
+                    <label htmlFor="rider-trainer" className="block font-semibold text-card-foreground mb-1">Hometrainer / Wattmåler</label>
                     {loadingTrainers ? (
                         <p className="text-sm text-muted-foreground">Indlæser hometrainere...</p>
                     ) : trainersError ? (
@@ -246,6 +248,7 @@ export default function RiderInfoForm({
                     ) : (
                         <div className="space-y-3">
                             <select
+                                id="rider-trainer"
                                 value={trainer}
                                 onChange={e => !readOnly && setTrainer(e.target.value)}
                                 disabled={readOnly}

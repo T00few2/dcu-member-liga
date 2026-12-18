@@ -113,7 +113,7 @@ export default function AgreementsForm({
                                 onClick={() => setShowPublicResultsModal(true)}
                                 className="text-primary hover:underline font-medium"
                             >
-                                bekendtgørelsen for offentliggørelse
+                                siden om offentliggørelse
                             </button>.
                         </p>
                     </div>

@@ -60,3 +60,9 @@ export function formatOmgangeDisplay(
     }
     return String(Math.max(1, categoryLaps || race.laps || 1));
 }
+
+/** "1 omgang" / "3 omgange". */
+export function lapsLabel(laps: number | null | undefined): string {
+    const n = Number(laps) || 1;
+    return `${n} ${n === 1 ? 'omgang' : 'omgange'}`;
+}

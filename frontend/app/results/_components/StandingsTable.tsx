@@ -59,6 +59,8 @@ interface Props {
      */
     jerseyRoles?: Map<string, SeasonJerseyMarks>;
     totalLabel?: string;
+    /** The signed-in rider's row is highlighted. */
+    highlightZwiftId?: string | null;
 }
 
 export default function StandingsTable({
@@ -81,6 +83,7 @@ export default function StandingsTable({
     leaderIds,
     jerseyRoles,
     totalLabel = 'Samlede point',
+    highlightZwiftId = null,
 }: Props) {
     const columns = columnsProp?.length
         ? columnsProp
@@ -116,8 +119,8 @@ export default function StandingsTable({
                         <table className="w-full text-left text-sm whitespace-nowrap">
                             <thead className="bg-[#E7E3D6] text-slate-800 border-b-2 border-slate-300">
                                 <tr>
-                                    <th className="px-4 py-3 w-12 text-center">Rang</th>
-                                    <th className="px-4 py-3">Rytter</th>
+                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-2 sm:px-4 py-3 text-center`}>Rang</th>
+                                    <th className={`${STICKY_NAME} bg-[#E7E3D6] px-3 sm:px-4 py-3`}>Rytter</th>
                                     <th className="px-4 py-3">Klub</th>
                                     <th className="px-4 py-3 text-center">Resultater</th>
                                     {columns.map((col) => (
@@ -128,7 +131,7 @@ export default function StandingsTable({
                                             {col.label}
                                         </th>
                                     ))}
-                                    <th className="px-4 py-3 text-right font-bold text-primary">{totalLabel}</th>
+                                    <th className={`${STICKY_TOTAL} bg-[#E7E3D6] px-3 sm:px-4 py-3 text-right font-bold text-primary`}>{totalLabel}</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
@@ -144,11 +147,15 @@ export default function StandingsTable({
                                         ? slotRole(jerseyRoles, roles, 'sprint', wearsClassJersey(rider, sprintLeaderIds, 'sprintPoints', sprintLeaderPoints))
                                         : undefined;
                                     return (
-                                    <tr key={rider.zwiftId} className="hover:bg-muted/20 transition odd:bg-transparent even:bg-[#f1efe7]">
-                                        <td className="px-4 py-3 text-center font-medium text-muted-foreground">
+                                    <tr
+                                        key={rider.zwiftId}
+                                        className={rowClass(rider.zwiftId === highlightZwiftId)}
+                                        aria-current={rider.zwiftId === highlightZwiftId ? 'true' : undefined}
+                                    >
+                                        <td className={`${STICKY_RANK} bg-inherit px-2 sm:px-4 py-3 text-center font-medium text-muted-foreground`}>
                                             {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}
                                         </td>
-                                        <td className="px-4 py-3 font-medium text-card-foreground whitespace-normal">
+                                        <td className={`${STICKY_NAME} bg-inherit px-3 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
                                             <span className="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
                                                 <span>{rider.name}</span>
                                                 {individualRole && (
@@ -182,7 +189,7 @@ export default function StandingsTable({
                                                 </td>
                                             );
                                         })}
-                                        <td className="px-4 py-3 text-right font-bold text-foreground text-lg">{rider.calculatedTotal}</td>
+                                        <td className={`${STICKY_TOTAL} bg-inherit px-3 sm:px-4 py-3 text-right font-bold text-foreground text-lg`}>{rider.calculatedTotal}</td>
                                     </tr>
                                     );
                                 })}
@@ -197,6 +204,21 @@ export default function StandingsTable({
             </div>
         </div>
     );
+}
+
+/**
+ * On a narrow screen the table scrolls sideways: rank and rider stay on the left and the
+ * total on the right. Sticky cells need a solid background, so rows have one too (bg-inherit).
+ */
+export const STICKY_RANK = 'sticky left-0 z-10 w-10 min-w-10 sm:w-12 sm:min-w-12';
+export const STICKY_NAME = 'sticky left-10 sm:left-12 z-10 min-w-[8.5rem] max-w-[10rem] sm:max-w-none shadow-[1px_0_0_0_var(--border)]';
+export const STICKY_TOTAL = 'sticky right-0 z-10 shadow-[-1px_0_0_0_var(--border)]';
+
+/** Alternating rows, and the signed-in rider's row in yellow. */
+export function rowClass(isMe: boolean): string {
+    return isMe
+        ? 'transition bg-amber-50 dark:bg-amber-950 font-semibold'
+        : 'transition odd:bg-card even:bg-[#f1efe7] hover:bg-muted';
 }
 
 function slotRole(

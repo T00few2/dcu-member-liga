@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth-context';
 import { useRaceSummariesQuery, useLeagueSettingsQuery, useStageRacesQuery } from '@/hooks/queries';
 import type { Race } from '@/types/live';
 import type { LeagueSettings } from '@/types/admin';
-import { fromTimestamp } from '@/lib/formatDate';
+import { fromTimestamp, formatDateShort } from '@/lib/formatDate';
 import RaceCard from '@/components/races/RaceCard';
 import {
     buildScheduleBlocks,
@@ -77,7 +77,7 @@ function ScheduleRaceCard({
         ? (eventName || null)
         : seasonClassLabel(seasonClass);
 
-    return (
+    const card = (
         <RaceCard
             race={race}
             leagueSettings={leagueSettings}
@@ -90,6 +90,47 @@ function ScheduleRaceCard({
             stageLabel={stageLabel}
             deferElevation
         />
+    );
+    if (!isPast) return card;
+    return <PastRaceRow race={race} stageLabel={stageLabel}>{card}</PastRaceRow>;
+}
+
+/**
+ * A past race as one line; the full card opens on a click. Showing every past race in full
+ * made the calendar about 16 phone screens long.
+ */
+function PastRaceRow({
+    race,
+    stageLabel,
+    children,
+}: {
+    race: Race;
+    stageLabel?: string | null;
+    children: React.ReactNode;
+}) {
+    const [open, setOpen] = useState(false);
+    const route = [race.map, race.routeName].filter(Boolean).join(' · ');
+    return (
+        <details
+            className="group mb-2 rounded-lg border border-border bg-card"
+            onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+            <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-muted/40 rounded-lg [&::-webkit-details-marker]:hidden">
+                <span className="w-16 shrink-0 text-sm text-muted-foreground">{formatDateShort(race.date)}</span>
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-card-foreground">
+                        {/* A stage named only "Stage 7" says nothing the Danish label does not. */}
+                        {stageLabel && /^(stage|etape)\s*\d+$/i.test(race.name.trim())
+                            ? stageLabel
+                            : `${stageLabel ? `${stageLabel} · ` : ''}${race.name}`}
+                    </span>
+                    {route && <span className="block truncate text-xs text-muted-foreground">{route}</span>}
+                </span>
+                <span aria-hidden className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180">▾</span>
+            </summary>
+            {/* Only drawn when opened, so closed rows cost no chart or data requests. */}
+            {open && <div className="px-2 pb-2 sm:px-3">{children}</div>}
+        </details>
     );
 }
 

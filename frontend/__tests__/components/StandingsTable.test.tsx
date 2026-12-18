@@ -155,3 +155,25 @@ describe('StandingsTable division leader jersey', () => {
         expect(sprintImg?.className).not.toContain('opacity-40');
     });
 });
+
+describe('StandingsTable on a narrow screen', () => {
+    it('keeps rank, rider and total in view and marks the signed-in rider', () => {
+        render(
+            <StandingsTable
+                currentStandings={[rider('Leader', 40), rider('Me', 30)]}
+                availableStandingsCategories={['A']}
+                displayStandingsCategory="A"
+                standingsCategory="A"
+                setStandingsCategory={() => {}}
+                highlightZwiftId="Me"
+            />,
+        );
+        const myRow = screen.getByText('Me').closest('tr')!;
+        expect(myRow).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByText('Leader').closest('tr')).not.toHaveAttribute('aria-current');
+        const cells = Array.from(myRow.children);
+        expect(cells[0].className).toContain('sticky');
+        expect(cells[1].className).toContain('sticky');
+        expect(cells.at(-1)!.className).toContain('right-0');
+    });
+});

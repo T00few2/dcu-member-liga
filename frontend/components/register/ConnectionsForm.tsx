@@ -72,8 +72,8 @@ export default function ConnectionsForm({
                     }`}
                 >
                     <div className="mb-4 rounded-lg border border-border bg-background px-4 py-3">
-                        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#FC6719]">
-                            Official Partner Connection
+                        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#C2410C]">
+                            Officiel partnerforbindelse
                         </div>
                         {!zwiftLogoFailed ? (
                             <img
@@ -88,13 +88,13 @@ export default function ConnectionsForm({
                     </div>
                     <div className="mb-4">
                         <p className="text-sm text-muted-foreground">
-                            Forbind din konto via <strong>Zwift Link</strong> for at dele officielle Zwift-data med DCU Liga.
+                            Forbind din konto via <strong>Zwift Link</strong> for at dele officielle Zwift-data med DCU E-serien.
                         </p>
                     </div>
 
                     {zwiftConnected ? (
                         <div className="flex items-center justify-between bg-white dark:bg-black/20 p-4 rounded border border-border">
-                            <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-medium">
+                            <div className="flex items-center gap-2 text-green-700 dark:text-green-400 font-medium">
                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
                                 Forbundet til Zwift Link
                             </div>
@@ -147,7 +147,7 @@ export default function ConnectionsForm({
 
                     {stravaConnected ? (
                         <div className="flex items-center justify-between bg-white dark:bg-black/20 p-4 rounded border border-border">
-                            <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-medium">
+                            <div className="flex items-center gap-2 text-green-700 dark:text-green-400 font-medium">
                                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
                                 Forbundet til Strava (admin-validering)
                             </div>
@@ -188,7 +188,7 @@ export default function ConnectionsForm({
                         </p>
                         {discordUsername ? (
                             <div className="flex items-center justify-between bg-white dark:bg-black/20 p-4 rounded border border-border">
-                                <div className="flex items-center gap-2 text-green-600 dark:text-green-400 font-medium">
+                                <div className="flex items-center gap-2 text-green-700 dark:text-green-400 font-medium">
                                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
                                     Forbundet som @{discordUsername}
                                 </div>

@@ -205,32 +205,42 @@ export function leadInLengthMetres(profile?: LeadInProfile | null): number {
 /**
  * Draw the lead-in once in front of an already-tiled lap.
  * Sauce heights are shifted so the banner meets the first lap sample.
+ *
+ * officialLeadInM is the route's own lead-in length (leadInDistance), which the race card's
+ * distance and the sprint table use. When given, the lap starts there, so the chart agrees with
+ * them: a shorter or longer profile is stretched to fit, and a missing one is drawn flat.
  */
 export function withLeadInElevation(
     distance: number[],
     altitude: number[],
     profile?: LeadInProfile | null,
+    officialLeadInM?: number | null,
 ): { distance: number[]; altitude: number[]; leadInM: number } {
-    const leadInM = leadInLengthMetres(profile);
-    const leadDistance = profile?.distance ?? [];
-    const leadAltitude = profile?.altitude ?? [];
-    if (
-        !(leadInM > 1) ||
-        distance.length === 0 ||
-        leadDistance.length !== leadAltitude.length
-    ) {
+    const profileM = leadInLengthMetres(profile);
+    const official = Number(officialLeadInM) || 0;
+    const leadInM = official > 1 ? official : profileM;
+    const usableProfile = profileM > 1 && (profile?.distance?.length ?? 0) === (profile?.altitude?.length ?? -1);
+    if (!(leadInM > 1) || distance.length === 0) {
         return { distance, altitude, leadInM: 0 };
     }
 
     const lapStartAlt = altitude[0] ?? 0;
-    const delta = lapStartAlt - (leadAltitude[leadAltitude.length - 1] ?? lapStartAlt);
     const joinedDistance: number[] = [];
     const joinedAltitude: number[] = [];
-    for (let i = 0; i < leadDistance.length; i++) {
-        const metres = leadDistance[i] ?? 0;
-        if (metres >= leadInM - 0.5) break;
-        joinedDistance.push(metres);
-        joinedAltitude.push((leadAltitude[i] ?? 0) + delta);
+    if (usableProfile) {
+        const leadDistance = profile!.distance;
+        const leadAltitude = profile!.altitude;
+        const delta = lapStartAlt - (leadAltitude[leadAltitude.length - 1] ?? lapStartAlt);
+        const scale = leadInM / profileM;
+        for (let i = 0; i < leadDistance.length; i++) {
+            const metres = (leadDistance[i] ?? 0) * scale;
+            if (metres >= leadInM - 0.5) break;
+            joinedDistance.push(metres);
+            joinedAltitude.push((leadAltitude[i] ?? 0) + delta);
+        }
+    } else {
+        joinedDistance.push(0);
+        joinedAltitude.push(lapStartAlt);
     }
     for (let i = 0; i < distance.length; i++) {
         joinedDistance.push((distance[i] ?? 0) + leadInM);

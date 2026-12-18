@@ -81,7 +81,7 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-3">
                             <Image src="/DCU_logo_white.svg" alt="DCU Logo" width={36} height={36} priority />
-                            <NavLink href="/" className="text-xl font-bold">DCU E-serien</NavLink>
+                            <NavLink href="/" className="text-xl font-bold whitespace-nowrap">DCU E-serien</NavLink>
                         </div>
                     </div>
 
@@ -92,7 +92,7 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
                                     <div className="flex items-center gap-4">
                                         {/* Desktop Navigation Links */}
                                         {isRegistered && !needsConsentUpdate && (
-                                            <div className="hidden md:flex items-center gap-6">
+                                            <div className="hidden xl:flex items-center gap-6">
                                                 {authNavLinks.map(link => (
                                                     <NavLink
                                                         key={link.href}
@@ -112,10 +112,13 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
                                         )}
 
                                         {/* User Menu Dropdown (Desktop only) */}
-                                        <div className="relative hidden md:block">
+                                        <div className="relative hidden xl:block">
                                             <button
                                                 onClick={() => setIsMenuOpen(!isMenuOpen)}
-                                                className="flex items-center gap-2 cursor-pointer hover:text-slate-300 focus:outline-none relative"
+                                                className="flex items-center gap-2 cursor-pointer hover:text-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-full relative"
+                                                aria-label="Brugermenu"
+                                                aria-haspopup="menu"
+                                                aria-expanded={isMenuOpen}
                                             >
                                                 {user.photoURL ? (
                                                     <img
@@ -209,14 +212,14 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
                                             <NavLink
                                                 key={link.href}
                                                 href={link.href}
-                                                className={`hidden md:inline hover:bg-white/10 px-3 py-2 rounded-md text-base transition-colors ${pathname === link.href ? 'text-white font-bold' : 'text-white/90 font-bold'}`}
+                                                className={`hidden xl:inline hover:bg-white/10 px-3 py-2 rounded-md text-base transition-colors ${pathname === link.href ? 'text-white font-bold' : 'text-white/90 font-bold'}`}
                                             >
                                                 {link.label}
                                             </NavLink>
                                         ))}
                                         <button
                                             onClick={() => setShowSignIn(true)}
-                                            className="hidden md:inline cursor-pointer hover:bg-white/10 px-3 py-2 rounded-md text-base text-white/90 font-bold hover:text-white transition-colors"
+                                            className="hidden xl:inline cursor-pointer hover:bg-white/10 px-3 py-2 rounded-md text-base text-white/90 font-bold hover:text-white transition-colors"
                                         >
                                             Log ind
                                         </button>
@@ -227,8 +230,10 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
                         {/* Mobile Menu Button */}
                         <button
                             onClick={() => setIsDrawerOpen(true)}
-                            className="md:hidden text-white p-1 hover:bg-slate-800 rounded focus:outline-none"
-                            aria-label="Open menu"
+                            className="xl:hidden text-white p-2 hover:bg-white/10 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                            aria-label="Åbn menu"
+                            aria-expanded={isDrawerOpen}
+                            aria-controls="mobile-menu"
                         >
                             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
@@ -244,21 +249,27 @@ export default function Navbar({ belowNav }: { belowNav?: React.ReactNode }) {
             <>
                 {/* Backdrop */}
                 <div
-                    className={`fixed inset-0 bg-black/50 z-40 transition-opacity duration-300 md:hidden ${isDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                    className={`fixed inset-0 bg-black/50 z-40 transition-opacity duration-300 xl:hidden ${isDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
                         }`}
                     onClick={() => setIsDrawerOpen(false)}
                 />
 
                 {/* Drawer Panel */}
                 <div
-                    className={`fixed top-0 right-0 h-full w-64 bg-slate-900 text-white z-50 flex flex-col transform transition-transform duration-300 ease-in-out shadow-2xl md:hidden ${isDrawerOpen ? 'translate-x-0' : 'translate-x-full'
+                    id="mobile-menu"
+                    role="dialog"
+                    aria-label="Menu"
+                    aria-hidden={!isDrawerOpen}
+                    // invisible when closed, so its links are not reachable by Tab or a screen reader.
+                    className={`fixed top-0 right-0 h-full w-64 bg-slate-900 text-white z-50 flex flex-col transform transition-[transform,visibility] duration-300 ease-in-out shadow-2xl xl:hidden ${isDrawerOpen ? 'translate-x-0 visible' : 'translate-x-full invisible'
                         }`}
                 >
                     <div className="p-4 border-b border-slate-800 flex justify-between items-center flex-shrink-0">
                         <span className="font-bold text-lg">Menu</span>
                         <button
                             onClick={() => setIsDrawerOpen(false)}
-                            className="text-slate-400 hover:text-white"
+                            className="text-slate-400 hover:text-white p-1"
+                            aria-label="Luk menu"
                         >
                             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

@@ -81,7 +81,7 @@ function CategoryExplanation({ gracePoints }: { gracePoints: number }) {
                 <p>
                     Når du tilmelder dig, henter vi dit aktuelle max30-rating fra ZwiftRacing og placerer dig i den tilsvarende kategori.
                     Kategorien opdateres automatisk dagligt frem til dit første løb.
-                    Kategorierne spænder fra <strong className="text-foreground">Copper</strong> (0 vELO) til <strong className="text-foreground">Diamond</strong> (2200+ vELO).
+                    Du kan se alle kategorier og deres grænser i tabellen nedenfor.
                 </p>
             </div>
             <div className="space-y-2">
@@ -328,7 +328,7 @@ export default function CategoryTab() {
                     <table className="w-full text-sm">
                         <thead>
                             <tr className="border-b border-border text-muted-foreground text-xs uppercase tracking-wider">
-                                <th className="text-left pb-2 pr-4">Gem</th>
+                                <th className="text-left pb-2 pr-4"><span className="sr-only">Mærke</span></th>
                                 <th className="text-left pb-2 pr-4">Kategori</th>
                                 <th className="text-right pb-2 pr-4">Nedre grænse</th>
                                 <th className="text-right pb-2">Øvre grænse</th>

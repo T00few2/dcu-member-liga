@@ -22,7 +22,7 @@ describe('Navbar sticky header', () => {
         expect(header!.contains(screen.getByTestId('notices'))).toBe(true);
         // Mobile drawer and sign-in modal must not sit in the sticky header's stacking context.
         expect(header!.contains(screen.getByTestId('sign-in-modal'))).toBe(false);
-        const fixedOverlays = Array.from(container.querySelectorAll('.fixed.md\\:hidden'));
+        const fixedOverlays = Array.from(container.querySelectorAll('.fixed.xl\\:hidden'));
         expect(fixedOverlays.length).toBeGreaterThan(0);
         fixedOverlays.forEach((el) => expect(header!.contains(el)).toBe(false));
     });
