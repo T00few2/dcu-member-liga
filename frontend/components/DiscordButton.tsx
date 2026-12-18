@@ -13,7 +13,9 @@ export default function DiscordButton() {
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "false") setCollapsed(false);
+    // On a phone the wide pill covers page content, so it stays a small circle there.
+    const narrow = window.matchMedia("(max-width: 639px)").matches;
+    if (stored === "false" && !narrow) setCollapsed(false);
     setMounted(true);
   }, []);
 
@@ -28,7 +30,7 @@ export default function DiscordButton() {
   if (!mounted || pathname?.startsWith("/live")) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-50 flex flex-col items-end">
       {collapsed ? (
         // Collapsed: icon-only circle
         <button
@@ -59,8 +61,8 @@ export default function DiscordButton() {
           </a>
           <button
             onClick={toggleCollapsed}
-            aria-label="Skjul Discord knap"
-            className="ml-1 w-6 h-6 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition-colors text-base leading-none"
+            aria-label="Skjul Discord-knappen"
+            className="ml-1 w-8 h-8 rounded-full flex items-center justify-center text-white hover:bg-white/20 transition-colors text-base leading-none"
           >
             −
           </button>

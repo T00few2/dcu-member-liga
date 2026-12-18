@@ -108,7 +108,7 @@ export function SprintAnalysisSection({
 
             {configuredSprintsCount === 0 && (
                 <div className="text-muted-foreground italic">
-                    Ingen sprintsegmenter konfigureret for denne visning i dette løb. Tilføj segmenter i League Manager for at aktivere sprintanalyse.
+                    Der er ingen sprints at vise for dette løb.
                 </div>
             )}
             {hasNoUserSprintData && (
@@ -198,7 +198,7 @@ export function SprintAnalysisSection({
                             <div className="bg-card border border-border rounded-lg p-4 shadow-sm h-[320px]">
                                 {row.scatterData.length === 0 ? (
                                     <div className="h-full flex items-center justify-center text-muted-foreground italic">
-                                        Ingen sammenligningsdata for denne sprint med nuvaerende filter. Proev en anden kategori eller vaelg &quot;Alle&quot;.
+                                        Ingen sammenligningsdata for denne sprint med det nuværende filter. Prøv en anden kategori, eller vælg &quot;Alle&quot;.
                                     </div>
                                 ) : chartData.length === 0 ? (
                                     <div className="h-full flex items-center justify-center px-6 text-center text-sm text-muted-foreground">

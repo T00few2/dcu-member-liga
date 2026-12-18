@@ -10,6 +10,8 @@ import type {
 } from '@/types/live';
 import { formatDateShort } from '@/lib/formatDate';
 import { formatTime, formatGap } from './formatTime';
+import { STICKY_NAME, STICKY_RANK, rowClass } from './StandingsTable';
+import { lapsLabel } from '@/lib/raceLaps';
 import DualRecordingStatusBadge from '@/components/DualRecordingStatusBadge';
 import PublicWeightVerificationStatusBadge from '@/components/PublicWeightVerificationStatusBadge';
 import DualRecordingResultModal from '@/components/DualRecordingResultModal';
@@ -49,6 +51,8 @@ interface Props {
     eventContextLabel?: string;
     /** Ride stats for the shown category; adds Frontsvin/Hjulslikker/Wattmonster badges. */
     rideStats?: RideStatsCategory | null;
+    /** The signed-in rider's row is highlighted. */
+    highlightZwiftId?: string | null;
 }
 
 export default function RaceResultsTable({
@@ -75,6 +79,7 @@ export default function RaceResultsTable({
     hideRaceSelector = false,
     getRaceOptionLabel,
     eventContextLabel,
+    highlightZwiftId = null,
     rideStats,
 }: Props) {
     const rideBadges = badgesByZwiftId(rideStats);
@@ -98,7 +103,7 @@ export default function RaceResultsTable({
             );
             const data = await res.json();
             if (!res.ok) {
-                setDrDetailError(data?.message || 'Failed to load DR stream graph');
+                setDrDetailError(data?.message || 'Kunne ikke hente Dual Recording-grafen');
                 return;
             }
             // Archived summaries without stream blobs still return 200 for status display.
@@ -134,8 +139,9 @@ export default function RaceResultsTable({
             {!hideRaceSelector && (
                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between bg-card border border-border p-4 rounded-lg shadow-sm">
                     <div className="flex flex-col gap-1 w-full sm:w-auto">
-                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Vælg løb</label>
+                        <label htmlFor="race-results-race" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Vælg løb</label>
                         <select
+                            id="race-results-race"
                             value={selectedRaceId}
                             onChange={(e) => setSelectedRaceId(e.target.value)}
                             className="bg-background border border-input rounded px-3 py-2 text-foreground font-medium w-full sm:w-80"
@@ -157,7 +163,7 @@ export default function RaceResultsTable({
                                 <div className="text-xs text-muted-foreground mb-0.5">{eventContextLabel}</div>
                             )}
                             <div className="text-sm font-medium text-card-foreground">{selectedRace.map}</div>
-                            <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'TBD'}{selectedRace.routeName ? ` • ${displayLaps} omgange` : ''}</div>
+                            <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'Rute følger'}{selectedRace.routeName ? ` • ${lapsLabel(displayLaps)}` : ''}</div>
                         </div>
                     )}
                 </div>
@@ -193,8 +199,8 @@ export default function RaceResultsTable({
                         <table className="w-full text-left text-sm whitespace-nowrap">
                             <thead className="bg-[#E7E3D6] text-slate-800 border-b-2 border-slate-300">
                                 <tr>
-                                    <th className="px-4 py-3 w-12 text-center">Pos</th>
-                                    <th className="px-4 py-3">Rytter</th>
+                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-2 sm:px-4 py-3 text-center`}>Pos</th>
+                                    <th className={`${STICKY_NAME} bg-[#E7E3D6] px-3 sm:px-4 py-3`}>Rytter</th>
                                     <th className="px-4 py-3">Klub</th>
                                     <th className="px-4 py-3 text-right">Tid</th>
                                     {sprintColumns.map(sprintKey => (
@@ -218,7 +224,7 @@ export default function RaceResultsTable({
                                         <th className="px-4 py-3 text-center whitespace-normal leading-tight" title="Dual Recording">Dual Recording</th>
                                     )}
                                     {showWeightVerificationColumn && (
-                                        <th className="px-4 py-3 text-center whitespace-normal leading-tight" title="Weight Verification">Weight</th>
+                                        <th className="px-4 py-3 text-center whitespace-normal leading-tight" title="Vægtverifikation">Vægt</th>
                                     )}
                                 </tr>
                             </thead>
@@ -229,10 +235,14 @@ export default function RaceResultsTable({
                                     const isDnf = !isTransfer && (!rider.finishTime || rider.finishTime <= 0);
                                     const isDeclassified = isRiderDeclassified(rider.zwiftId, selectedRace, rider);
                                     return (
-                                    <tr key={rider.zwiftId} className="hover:bg-muted/20 transition odd:bg-transparent even:bg-[#f1efe7]">
-                                        <td className="px-4 py-3 text-center font-medium text-muted-foreground">{isTransfer && rider.finishRank ? rider.finishRank : idx + 1}</td>
-                                        <td className="px-4 py-3 font-medium text-card-foreground">
-                                            <span className="inline-flex items-center">
+                                    <tr
+                                        key={rider.zwiftId}
+                                        className={rowClass(rider.zwiftId === highlightZwiftId)}
+                                        aria-current={rider.zwiftId === highlightZwiftId ? 'true' : undefined}
+                                    >
+                                        <td className={`${STICKY_RANK} bg-inherit px-2 sm:px-4 py-3 text-center font-medium text-muted-foreground`}>{isTransfer && rider.finishRank ? rider.finishRank : idx + 1}</td>
+                                        <td className={`${STICKY_NAME} bg-inherit px-3 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
+                                            <span className="inline-flex flex-wrap items-center">
                                                 {rider.name}
                                                 <DeclassifiedBadge show={isDeclassified} />
                                                 <RideBadges

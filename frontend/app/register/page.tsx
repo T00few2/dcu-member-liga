@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRegistration } from '@/hooks/useRegistration';
 import { useAuth } from '@/lib/auth-context';
@@ -140,9 +140,18 @@ function RegisterContent() {
         return () => window.removeEventListener('popstate', syncFromUrl);
     }, [isRegistered, setActiveTab]);
 
+    // The effect above sets the tab from the address, but this effect first runs with the
+    // old tab in the same pass. Wait for that tab to arrive, or a link to ?tab=kategori
+    // would be rewritten to ?tab=info.
+    const urlTabSettled = useRef(false);
     useEffect(() => {
         if (typeof window === 'undefined' || !isRegistered) return;
         const params = new URLSearchParams(window.location.search);
+        if (!urlTabSettled.current) {
+            urlTabSettled.current = true;
+            const urlTab = params.get('tab');
+            if (urlTab && parseRegisterTab(urlTab) !== activeTab) return;
+        }
         if (params.get('tab') === activeTab) return;
         params.set('tab', activeTab);
         const query = params.toString();

@@ -2,6 +2,9 @@
 
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
+import { useProfileQuery } from '@/hooks/queries/useProfileQuery';
+import { preferredResultCategory } from '@/lib/preferredResultCategory';
+import { lapsLabel } from '@/lib/raceLaps';
 import { usePathname, useRouter } from 'next/navigation';
 import {
     useRacesQuery,
@@ -123,6 +126,15 @@ function parseTourViewParam(value: string | null): ResultsView | null {
 
 export default function ResultsPage() {
     const { user, loading: authLoading, isRegistered } = useAuth();
+    // The rider's own Zwift id and division, so the page opens on their division and marks their row.
+    const profileQuery = useProfileQuery();
+    const myZwiftId = profileQuery.data?.zwiftId ? String(profileQuery.data.zwiftId) : null;
+    const myCategory = (() => {
+        const category = String(profileQuery.data?.ligaCategory?.category ?? '').trim();
+        return category && category !== 'N/A' ? category : null;
+    })();
+    // A signed-in rider's profile is still on its way: wait for it before picking a division.
+    const waitingForProfile = !!user && profileQuery.isLoading;
     const router = useRouter();
     const pathname = usePathname();
 
@@ -134,6 +146,12 @@ export default function ResultsPage() {
     const [tourViewKey, setTourViewKey] = useState<string>('');
     const [lastTourStageId, setLastTourStageId] = useState<string>('');
     const [selectedCategory, setSelectedCategory] = useState<string>('A');
+    // Until the rider picks a division in race results, show their own.
+    const raceCategoryPickedRef = useRef(false);
+    const chooseRaceCategory = useCallback((cat: string) => {
+        raceCategoryPickedRef.current = true;
+        setSelectedCategory(cat);
+    }, []);
     const [standingsCategory, setStandingsCategory] = useState<string>('');
     const [standingsClass, setStandingsClass] = useState<StandingsClass>('individual');
     const [womenOnly, setWomenOnly] = useState(false);
@@ -297,6 +315,8 @@ export default function ResultsPage() {
         eventId?: string;
         view?: ResultsView | null;
         standingsClass?: StandingsClass;
+        /** One-day race shown on the results tab. */
+        raceId?: string;
     }) => {
         const params = new URLSearchParams(
             typeof window === 'undefined' ? '' : window.location.search,
@@ -326,6 +346,8 @@ export default function ResultsPage() {
             params.delete('event');
             params.delete('view');
         }
+        if (tab === 'results' && opts.raceId) params.set('race', opts.raceId);
+        else if (tab !== 'results') params.delete('race');
 
         const query = params.toString();
         router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
@@ -362,6 +384,10 @@ export default function ResultsPage() {
 
             if (tab === 'standings') {
                 setStandingsClass(parseStandingsClass(params.get('view')));
+            }
+            const raceParam = params.get('race');
+            if (tab === 'results' && raceParam) {
+                setOneDayViewKey(resultsViewKey({ mode: 'race', raceId: raceParam }));
             }
 
             const tabEvents = eventsForTab(tab);
@@ -408,7 +434,11 @@ export default function ResultsPage() {
             }
         }
         if (oneDayRaceList.length > 0) {
-            setOneDayViewKey(resultsViewKey({ mode: 'race', raceId: oneDayRaceList[0].id }));
+            // The latest race that has results (the list runs oldest first).
+            const latest = [...oneDayRaceList].reverse().find(
+                (r) => Object.values(r.results ?? {}).some((rows) => (rows?.length ?? 0) > 0),
+            ) ?? oneDayRaceList[oneDayRaceList.length - 1];
+            setOneDayViewKey(resultsViewKey({ mode: 'race', raceId: latest.id }));
         } else {
             setOneDayViewKey('');
         }
@@ -500,6 +530,14 @@ export default function ResultsPage() {
         ? availableRaceCategories[0]
         : selectedCategory;
 
+    // Show the rider's own division in each race until they pick one themselves.
+    useEffect(() => {
+        if (raceCategoryPickedRef.current || !myZwiftId) return;
+        const own = preferredResultCategory(selectedRace?.results, myZwiftId, myCategory)
+            ?? (myCategory && availableRaceCategories.includes(myCategory) ? myCategory : null);
+        if (own && own !== selectedCategory) setSelectedCategory(own);
+    }, [selectedRace, myZwiftId, myCategory, availableRaceCategories, selectedCategory]);
+
     const displayGcCategory = (!availableGcCategories.includes(selectedCategory) && availableGcCategories.length > 0)
         ? availableGcCategories[0]
         : selectedCategory;
@@ -551,10 +589,15 @@ export default function ResultsPage() {
         } else if (!selectedRaceLoaded) {
             return;
         }
-        if (availableStandingsCategories.length === 0) return;
-        setStandingsCategory(availableStandingsCategories[0]);
+        if (availableStandingsCategories.length === 0 || waitingForProfile) return;
+        const own = myZwiftId ? preferredResultCategory(standings, myZwiftId, myCategory) : null;
+        const fallback = myCategory && availableStandingsCategories.includes(myCategory)
+            ? myCategory
+            : availableStandingsCategories[0];
+        setStandingsCategory(own && availableStandingsCategories.includes(own) ? own : fallback);
         setAutoSelectStandingsCategory(false);
-    }, [autoSelectStandingsCategory, selectedRaceLoaded, availableStandingsCategories, seasonMode]);
+    }, [autoSelectStandingsCategory, selectedRaceLoaded, availableStandingsCategories, seasonMode,
+        waitingForProfile, myZwiftId, myCategory, standings]);
 
     const handleStandingsCategoryChange = (cat: string) => {
         setStandingsCategory(cat);
@@ -714,6 +757,8 @@ export default function ResultsPage() {
 
     const onOneDayViewChange = (key: string) => {
         setOneDayViewKey(key);
+        const view = parseResultsView(key);
+        if (view?.mode === 'race') writeUrl({ tab: 'results', raceId: view.raceId });
     };
 
     const onTourEventChange = (eventId: string) => {
@@ -782,7 +827,7 @@ export default function ResultsPage() {
             availableRaceCategories={availableRaceCategories}
             displayRaceCategory={displayRaceCategory}
             selectedCategory={selectedCategory}
-            setSelectedCategory={setSelectedCategory}
+            setSelectedCategory={chooseRaceCategory}
             displayLaps={displayLaps}
             raceResults={raceResults}
             sprintColumns={sprintColumns}
@@ -793,6 +838,7 @@ export default function ResultsPage() {
             drVerifications={drVerifications}
             weightVerifications={weightVerifications}
             user={user}
+            highlightZwiftId={myZwiftId}
             hideRaceSelector
             pointsColumnLabel={selectedRaceIsSpecial ? 'Point (samlet)' : seasonMode ? 'Sæsonpoint' : 'Ligapoint'}
             getRaceOptionLabel={getRaceLabel}
@@ -890,6 +936,7 @@ export default function ResultsPage() {
                                 standingsCategory={standingsCategory}
                                 setStandingsCategory={handleStandingsCategoryChange}
                                 clubByZwiftId={clubByZwiftId}
+                                highlightZwiftId={myZwiftId}
                                 title={seasonMode ? 'Sæsonstilling' : 'Førertavle'}
                                 countingHint={seasonMode
                                     ? 'Tæller ikke (uden for sæson best-X)'
@@ -909,6 +956,7 @@ export default function ResultsPage() {
                                 standingsCategory={standingsCategory}
                                 setStandingsCategory={handleStandingsCategoryChange}
                                 clubByZwiftId={clubByZwiftId}
+                                highlightZwiftId={myZwiftId}
                                 title={standingsClass === 'sprint' ? 'Sprint' : 'KOM'}
                                 totalLabel={standingsClass === 'sprint' ? 'Sprintpoint' : 'KOM-point'}
                                 countingHint="Tæller med"
@@ -957,7 +1005,7 @@ export default function ResultsPage() {
                                         </div>
                                     )}
                                     <div className="text-sm font-medium text-card-foreground">{selectedRace.map}</div>
-                                    <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'TBD'}{selectedRace.routeName ? ` • ${displayLaps} omgange` : ''}</div>
+                                    <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'Rute følger'}{selectedRace.routeName ? ` • ${lapsLabel(displayLaps)}` : ''}</div>
                                 </div>
                             )}
                         </div>
@@ -1022,7 +1070,7 @@ export default function ResultsPage() {
                                 availableCategories={availableGcCategories}
                                 displayCategory={displayGcCategory}
                                 selectedCategory={selectedCategory}
-                                setSelectedCategory={setSelectedCategory}
+                                setSelectedCategory={chooseRaceCategory}
                                 clubByZwiftId={clubByZwiftId}
                                 title={isSpecialTab ? `${selectedGcEvent.name} — Samlet` : `${selectedGcEvent.name} — GC`}
                             />
@@ -1065,7 +1113,7 @@ export default function ResultsPage() {
                                                 {selectedRace.stageIndex != null && !isSpecialTab ? ` · Etape ${selectedRace.stageIndex}` : ''}
                                             </div>
                                             <div className="text-sm font-medium text-card-foreground">{selectedRace.map}</div>
-                                            <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'TBD'}{selectedRace.routeName ? ` • ${displayLaps} omgange` : ''}</div>
+                                            <div className="text-xs text-muted-foreground">{selectedRace.routeName || 'Rute følger'}{selectedRace.routeName ? ` • ${lapsLabel(displayLaps)}` : ''}</div>
                                         </div>
                                     )}
                                 </div>

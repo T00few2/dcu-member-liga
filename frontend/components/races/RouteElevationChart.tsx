@@ -501,13 +501,18 @@ export default function RouteElevationChart({
         !!routeId && pointSegments.length > 0,
     );
 
-    const leadInM = showLeadIn ? leadInLengthMetres(json?.leadInProfile) : 0;
+    // The route's official lead-in, as the race distance and sprint table use; the profile
+    // only gives its shape. Falls back to the profile's own length when the route has none.
+    const officialLeadInM = (Number(json?.leadInDistance) || 0) * 1000;
+    const leadInM = showLeadIn
+        ? (officialLeadInM > 1 ? officialLeadInM : leadInLengthMetres(json?.leadInProfile))
+        : 0;
 
     const data: DataPoint[] | null = (() => {
         if (!json?.distance?.length || !json?.altitude?.length) return null;
         const tiled = tileElevationArrays(json.distance, json.altitude, laps);
         const joined = leadInM > 0
-            ? withLeadInElevation(tiled.distance, tiled.altitude, json?.leadInProfile)
+            ? withLeadInElevation(tiled.distance, tiled.altitude, json?.leadInProfile, officialLeadInM)
             : tiled;
         const n = Math.max(1, Math.floor(joined.distance.length / TARGET_POINTS));
         const raw = joined.distance

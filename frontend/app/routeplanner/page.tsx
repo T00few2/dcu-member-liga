@@ -17,7 +17,7 @@ export default function RoutePlannerPage() {
             </p>
 
             {routesQuery.isLoading ? (
-                <div className="p-8 text-center text-muted-foreground">Loading routes...</div>
+                <div className="p-8 text-center text-muted-foreground">Indlæser ruter...</div>
             ) : (
                 <RoutePlanningTab routes={routes} />
             )}

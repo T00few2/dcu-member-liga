@@ -35,7 +35,7 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
                             {children}
                         </main>
                         <DualRecordBar />
-                        <footer className="site-footer bg-[#0e2029] relative overflow-hidden text-slate-300 text-sm py-5 mt-0">
+                        <footer className="site-footer bg-[#0e2029] relative overflow-hidden text-slate-300 text-sm pt-5 pb-24 sm:pb-5 mt-0">
                             <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/4 w-[200px] h-[150px] bg-[#142d3a] rounded-[50px] pointer-events-none z-0 -rotate-12"></div>
                             <div className="absolute bottom-0 left-0 translate-y-1/3 -translate-x-1/4 w-[200px] h-[150px] bg-[#142d3a] rounded-full pointer-events-none z-0 rotate-12"></div>
 
@@ -46,10 +46,10 @@ export default function SiteShell({ children }: { children: React.ReactNode }) {
                                 </div>
 
                                 <div className="flex gap-4 font-semibold text-slate-400 ml-auto">
-                                    <Link prefetch={false} href="/datapolitik" className="hover:text-white transition-colors">
+                                    <Link prefetch={false} href="/datapolitik" className="inline-block py-2 hover:text-white transition-colors">
                                         Datapolitik
                                     </Link>
-                                    <Link prefetch={false} href="/offentliggoerelse" className="hover:text-white transition-colors">
+                                    <Link prefetch={false} href="/offentliggoerelse" className="inline-block py-2 hover:text-white transition-colors">
                                         Offentliggørelse
                                     </Link>
                                 </div>
