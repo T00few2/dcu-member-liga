@@ -133,8 +133,9 @@ export default function ResultsPage() {
         const category = String(profileQuery.data?.ligaCategory?.category ?? '').trim();
         return category && category !== 'N/A' ? category : null;
     })();
-    // A signed-in rider's profile is still on its way: wait for it before picking a division.
-    const waitingForProfile = !!user && profileQuery.isLoading;
+    // Wait for the sign-in and the rider's profile before picking a division. While the sign-in
+    // is restoring, user is still null, so without authLoading the page picked 1. Division.
+    const waitingForProfile = authLoading || (!!user && profileQuery.isLoading);
     const router = useRouter();
     const pathname = usePathname();
 
@@ -976,10 +977,11 @@ export default function ResultsPage() {
                     <div className="space-y-6">
                         <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between bg-card border border-border p-4 rounded-lg shadow-sm">
                             <div className="flex flex-col gap-1 w-full sm:w-auto">
-                                <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                                <label htmlFor="results-race" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                                     Vælg løb
                                 </label>
                                 <select
+                                    id="results-race"
                                     value={oneDayViewKey}
                                     onChange={(e) => onOneDayViewChange(e.target.value)}
                                     className="bg-background border border-input rounded px-3 py-2 text-foreground font-medium w-full sm:w-[28rem]"
@@ -1030,10 +1032,11 @@ export default function ResultsPage() {
                         )}
                         {groupEvents.length > 1 && (
                             <div className="flex flex-col gap-1 w-full sm:w-64">
-                                <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                                <label htmlFor="results-event" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                                     {isSpecialTab ? 'Vælg event' : 'Vælg tour'}
                                 </label>
                                 <select
+                                    id="results-event"
                                     value={selectedTourEvent.id}
                                     onChange={(e) => onTourEventChange(e.target.value)}
                                     className="bg-background border border-input rounded px-3 py-2 text-foreground font-medium w-full"
@@ -1080,10 +1083,11 @@ export default function ResultsPage() {
                             <div className="space-y-6">
                                 <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between bg-card border border-border p-4 rounded-lg shadow-sm">
                                     <div className="flex flex-col gap-1 w-full sm:w-auto">
-                                        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                                        <label htmlFor="results-stage" className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
                                             {isSpecialTab ? 'Vælg løb' : 'Vælg etape'}
                                         </label>
                                         <select
+                                            id="results-stage"
                                             value={
                                                 resultsView?.mode === 'race'
                                                     ? resultsViewKey(resultsView)
