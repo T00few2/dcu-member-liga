@@ -85,7 +85,8 @@
     { "_id": "results-refresh:race_doc_example_001", "startedAt": 1792602000.0, "until": 0 }
   ],
   "shared_cache": [
-    { "_id": "registered-riders", "builtAt": 1792602000.0, "data": "<gzipped JSON>" }
+    { "_id": "registered-riders", "builtAt": 1792602000.0, "data": "<gzipped JSON>" },
+    { "_id": "participants", "builtAt": 0, "forgottenAt": 1792602300.0 }
   ],
   "race_draft_stats": [
     {
