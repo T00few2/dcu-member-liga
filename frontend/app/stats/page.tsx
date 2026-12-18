@@ -653,10 +653,11 @@ export default function MyStatsPage() {
             <div className="bg-card border border-border p-6 rounded-lg shadow-sm mb-8">
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
-                        <label className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
+                        <label htmlFor="stats-race" className="block text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
                             Vælg løb
                         </label>
                         <select
+                            id="stats-race"
                             value={selectedRaceId}
                             onChange={(e) => setSelectedRaceId(e.target.value)}
                             className="bg-background border border-input rounded px-3 py-2 text-foreground font-medium w-full sm:w-80"

@@ -119,8 +119,9 @@ export default function StandingsTable({
                         <table className="w-full text-left text-sm whitespace-nowrap">
                             <thead className="bg-[#E7E3D6] text-slate-800 border-b-2 border-slate-300">
                                 <tr>
-                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-2 sm:px-4 py-3 text-center`}>Rang</th>
+                                    <th className={`${STICKY_RANK} bg-[#E7E3D6] px-2 py-3 text-center`}>Rang</th>
                                     <th className={`${STICKY_NAME} bg-[#E7E3D6] px-3 sm:px-4 py-3`}>Rytter</th>
+                                    <th className="px-3 sm:px-4 py-3 text-right font-bold text-primary whitespace-normal leading-tight min-w-[4.5rem]">{totalLabel}</th>
                                     <th className="px-4 py-3">Klub</th>
                                     <th className="px-4 py-3 text-center">Resultater</th>
                                     {columns.map((col) => (
@@ -131,7 +132,6 @@ export default function StandingsTable({
                                             {col.label}
                                         </th>
                                     ))}
-                                    <th className={`${STICKY_TOTAL} bg-[#E7E3D6] px-3 sm:px-4 py-3 text-right font-bold text-primary`}>{totalLabel}</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
@@ -152,24 +152,35 @@ export default function StandingsTable({
                                         className={rowClass(rider.zwiftId === highlightZwiftId)}
                                         aria-current={rider.zwiftId === highlightZwiftId ? 'true' : undefined}
                                     >
-                                        <td className={`${STICKY_RANK} bg-inherit px-2 sm:px-4 py-3 text-center font-medium text-muted-foreground`}>
+                                        <td className={`${STICKY_RANK} bg-inherit px-2 py-3 text-center font-medium text-muted-foreground`}>
                                             {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : idx + 1}
                                         </td>
                                         <td className={`${STICKY_NAME} bg-inherit px-3 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
                                             <span className="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
                                                 <span>{rider.name}</span>
-                                                {individualRole && (
-                                                    <JerseyIcon jersey={individualJersey} role={individualRole} roles={roles} />
-                                                )}
-                                                {komRole && komJersey && (
-                                                    <JerseyIcon jersey={komJersey} role={komRole} roles={roles} />
-                                                )}
-                                                {sprintRole && sprintJersey && (
-                                                    <JerseyIcon jersey={sprintJersey} role={sprintRole} roles={roles} />
+                                                {(individualRole || (komRole && komJersey) || (sprintRole && sprintJersey)) && (
+                                                    // One row of jerseys under the name on a phone, not one line each.
+                                                    <span className="flex items-center gap-1">
+                                                        {individualRole && (
+                                                            <JerseyIcon jersey={individualJersey} role={individualRole} roles={roles} />
+                                                        )}
+                                                        {komRole && komJersey && (
+                                                            <JerseyIcon jersey={komJersey} role={komRole} roles={roles} />
+                                                        )}
+                                                        {sprintRole && sprintJersey && (
+                                                            <JerseyIcon jersey={sprintJersey} role={sprintRole} roles={roles} />
+                                                        )}
+                                                    </span>
                                                 )}
                                             </span>
                                         </td>
-                                        <td className="px-4 py-3 text-muted-foreground">{clubByZwiftId?.get(rider.zwiftId) || '-'}</td>
+                                        <td className="px-3 sm:px-4 py-3 text-right font-bold text-foreground text-base sm:text-lg">{rider.calculatedTotal}</td>
+                                        <td
+                                            className="px-4 py-3 text-muted-foreground max-w-[14rem] truncate"
+                                            title={clubByZwiftId?.get(rider.zwiftId) || undefined}
+                                        >
+                                            {clubByZwiftId?.get(rider.zwiftId) || '-'}
+                                        </td>
                                         <td className="px-4 py-3 text-center text-muted-foreground">{rider.raceCount}</td>
                                         {columns.map((col) => {
                                             const result = rider.results.find((r) => columnMatchesResult(col, r));
@@ -189,7 +200,6 @@ export default function StandingsTable({
                                                 </td>
                                             );
                                         })}
-                                        <td className={`${STICKY_TOTAL} bg-inherit px-3 sm:px-4 py-3 text-right font-bold text-foreground text-lg`}>{rider.calculatedTotal}</td>
                                     </tr>
                                     );
                                 })}
@@ -207,12 +217,14 @@ export default function StandingsTable({
 }
 
 /**
- * On a narrow screen the table scrolls sideways: rank and rider stay on the left and the
- * total on the right. Sticky cells need a solid background, so rows have one too (bg-inherit).
+ * On a narrow screen the table scrolls sideways with rank and rider pinned on the left; the
+ * total sits right after the rider, so a phone shows rank, rider and total without scrolling.
+ * Sticky cells need a solid background, so rows have one too (bg-inherit).
  */
-export const STICKY_RANK = 'sticky left-0 z-10 w-10 min-w-10 sm:w-12 sm:min-w-12';
-export const STICKY_NAME = 'sticky left-10 sm:left-12 z-10 min-w-[8.5rem] max-w-[10rem] sm:max-w-none shadow-[1px_0_0_0_var(--border)]';
-export const STICKY_TOTAL = 'sticky right-0 z-10 shadow-[-1px_0_0_0_var(--border)]';
+// Rank has a fixed width ("Rang" fits) and the rider column pins exactly where it ends; when
+// the rank cell grew past its pin offset, the rider slid over it while scrolling.
+export const STICKY_RANK = 'sticky left-0 z-10 w-14 min-w-14 max-w-14';
+export const STICKY_NAME = 'sticky left-14 z-10 min-w-[8.5rem] max-w-[10rem] sm:max-w-none shadow-[1px_0_0_0_var(--border)]';
 
 /** Alternating rows, and the signed-in rider's row in yellow. */
 export function rowClass(isMe: boolean): string {
