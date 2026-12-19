@@ -98,7 +98,7 @@ jobs:
 
       # Google Cloud Scheduler jobs for the predictor, because GitHub runs this repo's
       # scheduled workflows only every few hours:
-      #   strava-cache-warm  every 15 min: fill the Strava curve cache (75% budget, one at a time)
+      #   strava-cache-warm  hourly: fill the Strava curve cache (75% budget, one at a time)
       #   predictor-worker   every 5 min: process a waiting tuning run, then queued research
       # Both are no-ops when there is nothing to do. Never blocks the deploy: if the deploy
       # service account lacks Cloud Scheduler rights, the step prints what to grant.
@@ -141,6 +141,6 @@ jobs:
               failed=1
             fi
           }
-          schedule_job strava-cache-warm "*/15 * * * *" /admin/predictor/strava-cache/warm 600s
+          schedule_job strava-cache-warm "0 * * * *" /admin/predictor/strava-cache/warm 600s
           schedule_job predictor-worker "*/5 * * * *" /admin/predictor/worker 900s
           exit "$failed"

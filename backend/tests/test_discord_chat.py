@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -115,6 +115,15 @@ class Db:
 
     def collection(self, name):
         return Collection(self.store, name)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_bot_scan(monkeypatch):
+    """Each test starts like a new server: its first bot check reads every proposal,
+    later ones only pending and recently decided proposals."""
+    from routes import bot_routes
+
+    monkeypatch.setattr(bot_routes, "_last_full_scan", None)
 
 
 @pytest.fixture
@@ -504,3 +513,81 @@ def test_a_failed_or_expired_link_returns_to_the_app(client, monkeypatch):
     res = http.get("/discord/callback?code=c&state=s3")
     assert res.headers["Location"].endswith("discord=error")
     assert f"{discord_link.STATES_COLLECTION}/s3" not in db.store
+
+
+# --- bot check reads only open work ---------------------------------------------
+
+
+def _proposal(db, pid, status, decided_at=None, discord=None):
+    doc = {"id": pid, "status": status, "createdAt": "2026-12-01T10:00:00+00:00"}
+    if decided_at:
+        doc["decidedAt"] = decided_at
+    if discord:
+        doc["discord"] = discord
+    db.store[f"{proposals.COLLECTION}/{pid}"] = doc
+
+
+class CountingDb(Db):
+    """Counts the documents each check reads."""
+
+    def __init__(self):
+        super().__init__()
+        self.reads = 0
+
+    def collection(self, name):
+        db = self
+
+        class Counted(Collection):
+            def where(self, field, op, value):
+                return Counted(self.store, self.name, self.filters + ((field, op, value),))
+
+            def stream(self):
+                out = super().stream()
+                db.reads += len(out)
+                return out
+
+        return Counted(self.store, name)
+
+
+def test_bot_check_reads_pending_and_recent_decisions_only(monkeypatch):
+    from routes import bot_routes
+
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    db = CountingDb()
+    for i in range(50):  # long settled: no bot work left
+        _proposal(db, f"old{i:02d}", "superseded", "2026-11-01T10:00:00+00:00")
+    _proposal(db, "pend", "pending")
+    _proposal(db, "recent", "approved", "2026-12-19T11:59:00+00:00",
+              {"adminMessageId": "m1", "threadId": "t1"})
+
+    monkeypatch.setattr(bot_routes, "_last_full_scan", now - timedelta(minutes=1))
+    rows = bot_routes.proposals_for_bot(db, now)
+    assert [r["id"] for r in rows] == ["pend", "recent"] and db.reads == 2
+
+    # The same work is found as by reading everything.
+    monkeypatch.setattr(bot_routes, "_last_full_scan", None)
+    full = bot_routes.proposals_for_bot(db, now)
+    assert len(full) == 52
+
+    def work(rows_):
+        return [p["id"] for p in rows_ if p["status"] == "pending"
+                or ((p.get("discord") or {}).get("adminMessageId") and not (p.get("discord") or {}).get("adminUpdated"))]
+
+    assert work(full) == work(rows) == ["pend", "recent"]
+
+
+def test_old_unacknowledged_work_is_found_by_the_hourly_full_read(monkeypatch):
+    from routes import bot_routes
+
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    db = CountingDb()
+    # Decided a week ago while the bot was down: the rider was never told.
+    _proposal(db, "late", "rejected", "2026-12-12T10:00:00+00:00", {"threadId": "t9"})
+    monkeypatch.setattr(bot_routes, "_last_full_scan", now - timedelta(minutes=5))
+    assert bot_routes.proposals_for_bot(db, now) == []
+    later = now + bot_routes.FULL_SCAN_EVERY
+    assert [p["id"] for p in bot_routes.proposals_for_bot(db, later)] == ["late"]
+    assert bot_routes._last_full_scan == later
+    # A clock that went backwards (another test, a fake time) reads everything again.
+    assert [p["id"] for p in bot_routes.proposals_for_bot(db, now)] == ["late"]
+
