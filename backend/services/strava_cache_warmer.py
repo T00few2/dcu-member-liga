@@ -5,7 +5,7 @@ first. Every other rider with Strava (mostly the division agent's riders) is cac
 after them, so their review rarely waits for Strava. Building one curve costs one
 request per power ride, so each call warms at most
 `WARM_BATCH` riders and stops at `BUDGET_FRACTION` of Strava's read limits. Google
-Cloud Scheduler calls it every 15 minutes (set up by `deploy-backend.yml`); only one
+Cloud Scheduler calls it every hour (set up by `deploy-backend.yml`); only one
 call runs at a time.
 """
 from __future__ import annotations
@@ -352,7 +352,7 @@ def _warm(
             rate_limited = True
             if exc.streams + LIST_REQUESTS > strava_rate.share15(usage(), BUDGET_FRACTION):
                 # Too big for a quarter hour that is already in use: it runs at the start of
-                # the next one (the scheduler calls at :00/:15/:30/:45). Keep going with the
+                # the next call (the scheduler calls on the hour). Keep going with the
                 # riders after it so one heavy rider never blocks the rest.
                 continue
             break  # a normal rider that does not fit: the budget is used up

@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from routes import bot_routes  # noqa: E402
 from services.division_agent import admin_chat, chat, proposals, runner  # noqa: E402
-from tests.test_discord_chat import H, FakeClaude, _reply, _tool, chat_db, client  # noqa: E402,F401
+from tests.test_discord_chat import H, FakeClaude, _fresh_bot_scan, _reply, _tool, chat_db, client  # noqa: E402,F401
 
 
 def _results(claude):
@@ -147,7 +147,9 @@ def test_the_bot_api_returns_cards_and_the_relay_waits_for_the_thread_post(clien
     assert http.post("/bot/ack", headers=H, json={"kind": "proposal", "id": card["id"], "messageId": "m9",
                                                   "channelId": "t1"}).status_code == 200
     assert bot_routes.pending_items(db, now=later) == []
-    db.store[f"{proposals.COLLECTION}/{card['id']}"]["status"] = "rejected"
+    # Decided on the admin page (every decision stores decidedAt, see proposals.decide).
+    db.store[f"{proposals.COLLECTION}/{card['id']}"].update(
+        {"status": "rejected", "decidedAt": datetime.now(timezone.utc).isoformat()})
     [item] = [i for i in http.get("/bot/pending", headers=H).get_json()["items"] if i["kind"] == "proposal_decided"]
     assert item["channelId"] == "t1" and item["messageId"] == "m9"
 

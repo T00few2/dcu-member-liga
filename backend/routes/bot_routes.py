@@ -35,6 +35,13 @@ DECIDED = ("approved", "edited", "rejected")
 # A move prepared in the admin chat is posted in that thread by the bot right away. Only if
 # the bot never acknowledged it (crash, Discord error) does the relay post it in the channel.
 ADMIN_CHAT_GRACE = timedelta(minutes=5)
+# The bot asks for work about once a minute. Reading every proposal each time (hundreds,
+# nearly all long settled) was most of the site's database reads, so a check reads only
+# pending proposals and those decided recently: decided ones are acknowledged within a
+# minute or two. A full read now and then still finds older work, e.g. after a bot outage.
+RECENT_DECISIONS = timedelta(days=2)
+FULL_SCAN_EVERY = timedelta(hours=1)
+_last_full_scan: datetime | None = None
 
 
 def _bot():
@@ -119,10 +126,31 @@ def _card_for_post(db, p: dict) -> dict:
     return card
 
 
+def proposals_for_bot(db, now: datetime) -> list[dict]:
+    """Proposals that may have work for the bot, in document id order (as a full read).
+
+    Every status change away from pending stores `decidedAt` (see proposals.py), so a
+    proposal with bot work is either pending or decided recently. Once an hour (and on
+    each new server) every proposal is read, so older unacknowledged work is still found.
+    """
+    global _last_full_scan
+    if _last_full_scan is None or now - _last_full_scan >= FULL_SCAN_EVERY or now < _last_full_scan:
+        rows = proposals.all_proposals(db)
+        _last_full_scan = now
+        return rows
+    col = db.collection(proposals.COLLECTION)
+    since = (now - RECENT_DECISIONS).isoformat()
+    by_id: dict[str, dict] = {}
+    for query in (col.where("status", "==", "pending"), col.where("decidedAt", ">=", since)):
+        for snap in query.stream():
+            by_id[str(snap.id)] = snap.to_dict() or {}
+    return [by_id[k] for k in sorted(by_id)]
+
+
 def pending_items(db, now: datetime | None = None) -> list[dict]:
     t = now or datetime.now(timezone.utc)
     items: list[dict] = []
-    for p in proposals.all_proposals(db):
+    for p in proposals_for_bot(db, t):
         d = p.get("discord") or {}
         if p.get("status") == "pending" and not d.get("adminMessageId"):
             if not _posting_in_thread(p, t):

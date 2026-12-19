@@ -201,14 +201,14 @@ export default function CategoryPredictorData({ user }: { user: User | null }) {
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span>
               {data.remaining > 0
-                ? `Fetching ${data.remaining} riders: 10 every 15 minutes, automatically.`
+                ? `Fetching ${data.remaining} riders: 10 every hour, automatically.`
                 : 'Nothing to fetch right now.'}
               {data.lastWarm
                 ? ` Last run ${time(data.lastWarm.at)}: ${data.lastWarm.warmed + data.lastWarm.noPowerData} riders checked`
                   + `, ${data.lastWarm.warmed} got a power curve`
                   + (data.lastWarm.failed > 0 ? `, ${data.lastWarm.failed} failed` : '')
                   + ((data.lastWarm.failedDownloads ?? 0) > 0 ? `, ${data.lastWarm.failedDownloads} ride downloads failed (tried again later)` : '')
-                  + (data.lastWarm.rateLimited ? '. Paused: Strava budget reached, continues in the next 15 minutes' : '')
+                  + (data.lastWarm.rateLimited ? '. Paused: Strava budget reached, continues at the next hourly run' : '')
                   + '.'
                 : ''}
             </span>

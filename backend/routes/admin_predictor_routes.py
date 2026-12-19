@@ -375,9 +375,9 @@ def predictor_strava_cache_status():
 def predictor_strava_cache_warm():
     """Fetch Strava curves for a couple of eligible riders (scheduler or admin).
 
-    Called every 15 minutes by Cloud Scheduler (see `deploy-backend.yml`). Once every
-    eligible rider has a fresh curve, scheduled calls only look again about once an hour
-    (`idle`); an admin's "Fetch now" always looks. `busy` when another call is still running.
+    Called every hour by Cloud Scheduler (see `deploy-backend.yml`). After a run that left
+    nobody to fetch, a scheduled call within the hour is skipped (`idle`); an admin's
+    "Fetch now" always looks. `busy` when another call is still running.
     """
     scheduled = True
     try:
