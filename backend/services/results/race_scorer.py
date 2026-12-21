@@ -59,8 +59,8 @@ class RaceScorer:
             rider['finishRank'] = 0
             rider['finishPoints'] = 0
             rider['sprintPoints'] = 0
-            # Ensure sprintDetails/Data exist
-            if 'sprintDetails' not in rider: rider['sprintDetails'] = {}
+            # Stored rows still hold the previous scoring; it is rebuilt from sprintData below.
+            rider['sprintDetails'] = {}
             if 'sprintData' not in rider: rider['sprintData'] = {}
 
             if zid in manual_dqs:

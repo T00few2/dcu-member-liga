@@ -71,6 +71,33 @@ def test_declassified_winner_moves_last_and_others_move_up(monkeypatch: pytest.M
     assert zwift.method_calls == []
 
 
+@pytest.mark.parametrize("field", ["manualDQs", "manualDeclassifications"])
+def test_marked_rider_loses_stored_sprint_columns(monkeypatch: pytest.MonkeyPatch, field: str) -> None:
+    processor, _ref, _zwift = _processor(monkeypatch, _race(resultsPhase="finalized", **{field: ["1"]}))
+
+    rows = {r["zwiftId"]: r for r in processor.recalculate_race_points("race-1")["1. Division"]}
+
+    assert (rows["1"]["sprintPoints"], rows["1"]["sprintDetails"]) == (0, {})
+    assert rows["2"]["sprintDetails"] == {"s_1": 3}
+    assert rows["3"]["sprintDetails"] == {"s_1": 2}
+
+
+def test_rider_pushed_out_of_the_sprint_points_loses_the_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rider 1's DQ gives rider 4 the last sprint point; lifting the DQ takes it back."""
+    race = _race(resultsPhase="finalized", manualDQs=["1"])
+    race["results"]["1. Division"].append(_rider("4", 130, 8))
+    processor, _ref, _zwift = _processor(monkeypatch, race)
+
+    marked = {r["zwiftId"]: r for r in processor.recalculate_race_points("race-1")["1. Division"]}
+    assert marked["4"]["sprintDetails"] == {"s_1": 1}
+
+    race["results"] = {"1. Division": list(marked.values())}
+    race["manualDQs"] = []
+    lifted = {r["zwiftId"]: r for r in processor.recalculate_race_points("race-1")["1. Division"]}
+    assert lifted["1"]["sprintDetails"] == {"s_1": 3}
+    assert (lifted["4"]["sprintPoints"], lifted["4"]["sprintDetails"]) == (0, {})
+
+
 @pytest.mark.parametrize(("phase", "expected"), [("provisional", 3), ("finalized", 0)])
 def test_unfinished_rider_keeps_sprints_only_during_the_race(
     monkeypatch: pytest.MonkeyPatch, phase: str, expected: int
