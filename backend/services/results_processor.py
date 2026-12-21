@@ -399,9 +399,14 @@ class ResultsProcessor:
         logger.info("Updated league standings document.")
         return standings
 
-    def recalculate_race_points(self, race_id: str) -> RaceResults:
+    def recalculate_race_points(self, race_id: str, *, require_standings: bool = False) -> RaceResults:
         """
         Recalculates points for an existing race using league scoring settings.
+        Works on the stored results only: nothing is fetched from Zwift and the
+        results phase is kept.
+
+        require_standings: raise when the standings could not be saved, instead
+                           of only logging it.
         """
         if not self.db:
             raise FatalResultsError("Database not available")
@@ -428,11 +433,18 @@ class ResultsProcessor:
         )
 
         updated_results: RaceResults = {}
+        # During a race, riders without a finish time keep their sprint data and points.
+        is_provisional = str(race_data.get('resultsPhase') or '').lower() == RESULTS_PHASE_PROVISIONAL
 
         for category, riders in results.items():
             logger.info(f"  Processing category {category} ({len(riders)} riders)")
             category_config = self._get_category_config(race_data, category)
-            updated_riders = scorer.calculate_results(riders, category_config, segment_efforts_map=None)
+            updated_riders = scorer.calculate_results(
+                riders,
+                category_config,
+                segment_efforts_map=None,
+                allow_dnf_sprint_points=is_provisional,
+            )
             updated_results[category] = updated_riders
 
         race_update = with_schema_version({
@@ -447,6 +459,11 @@ class ResultsProcessor:
             self.save_league_standings(override_race_id=race_id, override_race_data=race_data)
         except Exception as e:
             logger.error(f"Error updating league standings: {e}")
+            if require_standings:
+                raise ResultsProcessingError(
+                    "Race points were recalculated, but the standings could not be updated. Try again.",
+                    context={"race_id": race_id},
+                ) from e
 
         logger.info(f"  Recalculation complete for {len(updated_results)} categories")
         return updated_results

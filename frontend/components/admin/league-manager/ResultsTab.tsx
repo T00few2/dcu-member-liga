@@ -35,12 +35,25 @@ const formatTimestamp = (value?: unknown) => {
     return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
 };
 
+/** Divisions the backend can filter on for this race, in setup order. */
+export function raceCategoryOptions(race: Race | null): string[] {
+    if (!race) return [];
+    const configured = race.eventMode === 'grouped'
+        ? (race.raceGroups ?? []).flatMap(g => (g.categories ?? []).map(c => c.category))
+        : (race.eventConfiguration ?? []).map(c => c.customCategory);
+    const names = configured.map(name => String(name ?? '').trim()).filter(Boolean);
+    if (names.length > 0) return [...new Set(names)];
+    const stored = Object.keys(race.results ?? {}).sort();
+    return stored.length > 0 ? stored : ['A', 'B', 'C', 'D', 'E'];
+}
+
 export default function ResultsTab({ user, races, status, setStatus }: ResultsTabProps) {
     const queryClient = useQueryClient();
     const [viewingResultsId, setViewingResultsId] = useState<string | null>(null);
     const [liveResultsRunning, setLiveResultsRunning] = useState(false);
     const [finalizeResultsRunning, setFinalizeResultsRunning] = useState(false);
     const [finishAuditRunning, setFinishAuditRunning] = useState(false);
+    const [recalculateRunning, setRecalculateRunning] = useState(false);
     const [resultsCalcStatus, setResultsCalcStatus] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
     const [drBatchRunning, setDrBatchRunning] = useState(false);
     const [drBatchStatus, setDrBatchStatus] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
@@ -218,6 +231,36 @@ export default function ResultsTab({ user, races, status, setStatus }: ResultsTa
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [viewingResultsId, liveResultsRunning, finalizeResultsRunning, categoryFilter]);
+
+    const handleRecalculate = useCallback(async () => {
+        if (!user || !viewingResultsId || recalculateRunning) return;
+        if (!confirm(
+            'Recalculate points for this race? DQ, DC and EX marks are applied to the stored results, '
+            + 'and the standings are updated. Nothing is fetched from Zwift.',
+        )) {
+            return;
+        }
+        setResultsCalcStatus(null);
+        setRecalculateRunning(true);
+        try {
+            const token = await user.getIdToken();
+            const res = await fetch(`${API_URL}/races/${viewingResultsId}/results/recalculate`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            const data = await res.json().catch(() => ({}));
+            await queryClient.invalidateQueries({ queryKey: ['races'] });
+            await queryClient.invalidateQueries({ queryKey: ['stageRaces'] });
+            await queryClient.invalidateQueries({ queryKey: ['league', 'standings'] });
+            setResultsCalcStatus(res.ok
+                ? { type: 'success', text: 'Points and standings recalculated.' }
+                : { type: 'error', text: data.message || 'Failed to recalculate points.' });
+        } catch {
+            setResultsCalcStatus({ type: 'error', text: 'Failed to recalculate points.' });
+        } finally {
+            setRecalculateRunning(false);
+        }
+    }, [user, viewingResultsId, recalculateRunning, queryClient]);
 
     const handleUnfinalizeSelectedRace = useCallback(async () => {
         if (!user || !viewingResultsId || liveResultsRunning || finalizeResultsRunning) return;
@@ -480,6 +523,7 @@ export default function ResultsTab({ user, races, status, setStatus }: ResultsTa
                             value={viewingResultsId || ''}
                             onChange={(e) => {
                                 setViewingResultsId(e.target.value || null);
+                                setCategoryFilter('All');
                                 setResultsCalcStatus(null);
                                 setLiveRaceActivateStatus(null);
                                 setDrBatchStatus(null);
@@ -505,7 +549,7 @@ export default function ResultsTab({ user, races, status, setStatus }: ResultsTa
                                         onChange={(e) => setCategoryFilter(e.target.value)}
                                         className="w-full bg-background border border-input rounded px-2 py-2 text-sm font-medium text-foreground focus:ring-1 focus:ring-primary"
                                     >
-                                        {['All', 'A', 'B', 'C', 'D', 'E'].map(cat => (
+                                        {['All', ...raceCategoryOptions(viewingRace)].map(cat => (
                                             <option key={cat} value={cat}>{cat}</option>
                                         ))}
                                     </select>
@@ -556,30 +600,42 @@ export default function ResultsTab({ user, races, status, setStatus }: ResultsTa
                                 </button>
                                 <button
                                     onClick={handleRunLiveResults}
-                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning}
+                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning || recalculateRunning}
                                     className="w-full sm:w-auto text-sm bg-blue-600 text-white px-4 py-2 rounded hover:opacity-90 font-semibold disabled:opacity-50"
                                 >
                                     {liveResultsRunning ? 'Running Live Results...' : 'Live Results'}
                                 </button>
                                 <button
                                     onClick={handleAuditFinish}
-                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning}
+                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning || recalculateRunning}
                                     className="w-full sm:w-auto text-sm bg-slate-600 text-white px-4 py-2 rounded hover:opacity-90 font-semibold disabled:opacity-50"
                                 >
                                     {finishAuditRunning ? 'Checking official finish...' : 'Check official finish'}
                                 </button>
                                 <button
                                     onClick={handleFinalizeSelectedRace}
-                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning}
+                                    disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || finishAuditRunning || recalculateRunning}
                                     className="w-full sm:w-auto text-sm bg-emerald-600 text-white px-4 py-2 rounded hover:opacity-90 font-semibold disabled:opacity-50"
                                 >
                                     {finalizeResultsRunning ? 'Finalizing...' : 'Finalize Results'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleRecalculate}
+                                    disabled={
+                                        Object.keys(viewingRace?.results ?? {}).length === 0
+                                        || recalculateRunning || liveResultsRunning || finalizeResultsRunning || finishAuditRunning
+                                    }
+                                    title="Apply DQ, DC and EX marks to the stored results and update the standings"
+                                    className="w-full sm:w-auto text-sm bg-teal-700 text-white px-4 py-2 rounded hover:opacity-90 font-semibold disabled:opacity-50"
+                                >
+                                    {recalculateRunning ? 'Recalculating...' : 'Recalculate Points'}
                                 </button>
                                 {(viewingRace?.resultsPhase || '').toLowerCase() === 'finalized' && (
                                     <button
                                         type="button"
                                         onClick={handleUnfinalizeSelectedRace}
-                                        disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning}
+                                        disabled={!viewingResultsId || liveResultsRunning || finalizeResultsRunning || recalculateRunning}
                                         className="w-full sm:w-auto text-sm border border-amber-600 text-amber-700 dark:text-amber-300 px-4 py-2 rounded hover:bg-amber-50 dark:hover:bg-amber-950/30 font-semibold disabled:opacity-50"
                                     >
                                         Un-finalize Stage
