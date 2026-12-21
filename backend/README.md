@@ -69,6 +69,7 @@ The `LeagueEngine` determines league points differently depending on the race ty
 For all race types:
 *   DQ'd riders receive 0 league points.
 *   Declassified riders are ranked after non-declassified riders.
+*   After changing DQ, DC or EX marks, use **Recalculate Points** on the admin Results tab (`POST /races/<id>/results/recalculate`). It rescores the stored results and updates the standings without fetching from Zwift.
 *   Excluded riders are omitted entirely.
 *   League points are assigned from the configured `leagueRankPoints` array (e.g., `[50, 48, 46, ...]`).
 

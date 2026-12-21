@@ -9,7 +9,7 @@ from services.results.constants import (
     RESULTS_PHASE_FINALIZED,
     RESULTS_PHASE_PROVISIONAL,
 )
-from services.results.errors import FatalResultsError, ResultsProcessingError
+from services.results.errors import FatalResultsError, RaceNotFoundError, ResultsProcessingError
 from services.results.special_races import is_special_race
 from services.category_engine import build_liga_category, effective_liga_category_name, effective_rating
 from services.liga_categories_core import _load_liga_settings, _resolve_categories
@@ -972,6 +972,36 @@ def refresh_results(race_id):
         return jsonify({'message': str(e)}), 500
     except Exception as e:
         logger.error(f"Results Processing unexpected error: {e}")
+        return jsonify({'message': str(e)}), 500
+
+
+@races_bp.route('/races/<race_id>/results/recalculate', methods=['POST'])
+def recalculate_results(race_id):
+    """
+    Rescore the stored results (after a DQ, DC or exclusion change) and update
+    the event and season standings. Nothing is fetched from Zwift.
+    """
+    try:
+        verify_admin_auth()
+    except AuthzError as e:
+        return jsonify({'message': e.message}), e.status_code
+
+    if not db:
+        return jsonify({'error': 'DB not available'}), 500
+
+    try:
+        processor = ResultsProcessor(db, get_zwift_service(), get_zwift_game_service())
+        results = processor.recalculate_race_points(race_id, require_standings=True)
+        if not results:
+            return jsonify({'message': 'Race has no results to recalculate'}), 409
+        return jsonify({'message': 'Points recalculated', 'results': results}), 200
+    except RaceNotFoundError as e:
+        return jsonify({'message': e.message}), 404
+    except ResultsProcessingError as e:
+        logger.error(f"Recalculate results domain error: {e}")
+        return jsonify({'message': e.message}), 500
+    except Exception as e:
+        logger.error(f"Recalculate results error: {e}")
         return jsonify({'message': str(e)}), 500
 
 
