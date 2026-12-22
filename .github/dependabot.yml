@@ -8,3 +8,38 @@ updates:
     allow:
       - dependency-name: pytest
       - dependency-name: flake8
+
+  # The entries below turn version updates off (open-pull-requests-limit: 0) and only
+  # bundle security updates: one PR per folder instead of one per package.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      frontend-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      root-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /discord-bot
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      discord-bot-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
