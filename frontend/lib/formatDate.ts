@@ -104,7 +104,7 @@ export function formatTime(date: DateInput): string {
     const parsed = parseDateInput(date);
     if (Number.isNaN(parsed.getTime())) return '--:--';
     return parsed.toLocaleTimeString(undefined, {
-        hour: '2-digit', minute: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
         timeZone: LEAGUE_TIME_ZONE,
     });
 }
@@ -114,7 +114,7 @@ export function formatTimeWithTz(date: DateInput): string {
     const parsed = parseDateInput(date);
     if (Number.isNaN(parsed.getTime())) return '--:--';
     return parsed.toLocaleTimeString(undefined, {
-        hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short',
         timeZone: LEAGUE_TIME_ZONE,
     });
 }

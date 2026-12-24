@@ -63,7 +63,7 @@ describe('CategoryPredictorData', () => {
     expect(cells(/^No vELO or few Zwift rides/).slice(1)).toEqual(['178', '152', '20', '12']);
     expect(cells(/^Strava not connected.*Nothing to fetch/).slice(1)).toEqual(['40', '—', '—', '—']);
     expect(screen.getByText('18 riders queued')).toBeInTheDocument();
-    expect(screen.getByText(/Fetching 18 riders: 10 every 15 minutes, automatically\./)).toHaveTextContent(
+    expect(screen.getByText(/Fetching 18 riders: 10 every hour, automatically\./)).toHaveTextContent(
       '10 riders checked, 0 got a power curve');
   });
 
