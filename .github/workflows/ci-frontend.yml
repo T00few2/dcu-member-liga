@@ -36,5 +36,8 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Tests
+        run: npm test
+
       - name: Dependency audit
         run: node scripts/audit-high.mjs
