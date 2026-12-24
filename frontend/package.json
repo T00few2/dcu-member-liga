@@ -39,16 +39,19 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^10.0.0",
     "eslint-config-next": "^0.2.4",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "cross-spawn": "7.1.1",
-    "websocket-driver": "0.8.3"
+    "websocket-driver": "0.8.3",
+    "@grpc/grpc-js": "1.14.7",
+    "serialize-javascript": "7.1.6",
+    "semver@7.6.3": "7.8.6"
   }
 }
