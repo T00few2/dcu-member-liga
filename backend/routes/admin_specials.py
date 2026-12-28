@@ -81,8 +81,13 @@ def _race_summary(
     race: dict[str, Any],
     ctx: SpecialDivisionContext,
     users: dict[str, dict[str, Any]],
+    event_riders: dict[str, str],
 ) -> dict[str, Any]:
-    """Signups per division, how many sit in the wrong pen, and pen/division mismatches."""
+    """Signups per division, how many sit in the wrong pen, and pen/division mismatches.
+
+    Adds each signed-up rider's division to ``event_riders`` (zwiftId -> division), so the
+    event total counts a rider once however many of its races they signed up for.
+    """
     by_division: Counter[str] = Counter()
     stale = 0
     stale_registered = 0
@@ -100,6 +105,7 @@ def _race_summary(
             no_velo2 += 1
             continue
         by_division[current] += 1
+        event_riders[zid] = current
         if str(data.get("ligaCategory") or "") != current or data.get("divisionRating") != "velo2":
             stale += 1
             if str(data.get("status") or "") == SIGNUP_REGISTERED:
@@ -141,6 +147,9 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
         else:
             without_velo2 += 1
 
+    event_riders: dict[str, str] = {}
+    race_rows = [_race_summary(r, ctx, users, event_riders) for r in races]
+
     choice_rows = []
     for zid, doc in choices.items():
         user = users.get(zid) or {}
@@ -169,7 +178,9 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
         "categoryOrder": VELO2_CATEGORY_ORDER,
         "riderCountsByCategory": {c: category_counts.get(c, 0) for c in VELO2_CATEGORY_ORDER},
         "ridersWithoutVelo2": without_velo2,
-        "races": [_race_summary(r, ctx, users) for r in races],
+        # Distinct riders signed up for at least one race; not the sum of the races' counts.
+        "signedUpRidersByDivision": dict(Counter(event_riders.values())),
+        "races": race_rows,
         "choices": choice_rows,
     }
 

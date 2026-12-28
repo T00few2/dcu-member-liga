@@ -192,3 +192,33 @@ def test_velo2_category_rank_tolerates_case_and_unknown_names():
     assert _velo2_category_rank("copper ") == 10
     assert _velo2_category_rank("Tin") is None
     assert _velo2_category_rank(None) is None
+
+
+def test_overview_counts_a_rider_in_two_races_once(monkeypatch):
+    import routes.admin_specials as mod
+
+    def signup(zid, status="registered"):
+        doc = MagicMock(id=zid)
+        doc.to_dict.return_value = {"zwiftId": zid, "status": status}
+        return doc
+
+    signups = {
+        "r1": [signup("1"), signup("2"), signup("4", "failed")],
+        "r2": [signup("1"), signup("3", "pending")],
+    }
+    db = MagicMock()
+    db.collection.return_value.document.side_effect = lambda race_id: MagicMock(
+        **{"collection.return_value.stream.return_value": signups[race_id]})
+    monkeypatch.setattr(mod, "db", db)
+    monkeypatch.setattr(mod, "event_races", lambda _db, _id: [{"id": "r1"}, {"id": "r2"}])
+    monkeypatch.setattr(mod, "load_choices", lambda _db, _id: {})
+    monkeypatch.setattr(mod, "_users_by_zwift_id", lambda: {
+        "1": _rider("Diamond", "1"), "2": _rider("Ruby", "2"),
+        "3": _rider("Diamond", "3"), "4": _rider("Ruby", "4"),
+    })
+
+    overview = mod._overview({"id": "e1"})
+
+    assert overview["signedUpRidersByDivision"] == {"A": 2, "B": 1}
+    assert [r["signups"] for r in overview["races"]] == [2, 2]
+    assert [r["signupsByDivision"] for r in overview["races"]] == [{"A": 1, "B": 1}, {"A": 2}]

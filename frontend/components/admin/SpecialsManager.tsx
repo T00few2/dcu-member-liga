@@ -55,6 +55,8 @@ interface Overview {
     categoryOrder: string[];
     riderCountsByCategory: Record<string, number>;
     ridersWithoutVelo2: number;
+    /** Distinct riders signed up for at least one race; a rider in two races counts once. */
+    signedUpRidersByDivision?: Record<string, number>;
     races: RaceSummary[];
     choices: ChoiceRow[];
 }
@@ -268,6 +270,7 @@ export default function SpecialsManager() {
                                 slås I og J sammen, hedder den nye division I, og start J står tom. Antal er registrerede
                                 ryttere med vELO2 nu{overview.ridersWithoutVelo2 > 0
                                     ? ` (${overview.ridersWithoutVelo2} uden vELO2 kan ikke tilmelde sig)` : ''}.
+                                Tilmeldte er ryttere tilmeldt mindst ét løb; hver rytter tælles én gang.
                             </p>
                         </div>
 
@@ -278,7 +281,7 @@ export default function SpecialsManager() {
                                     <th className="py-2 text-right">Ryttere</th>
                                     <th className="py-2 pl-6">Slå sammen med ovenstående</th>
                                     <th className="py-2 pl-6">Division</th>
-                                    <th className="py-2 text-right">Tilmeldte</th>
+                                    <th className="py-2 pl-6 text-right">Tilmeldte</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -287,7 +290,8 @@ export default function SpecialsManager() {
                                     const span = div.velo2Categories.length;
                                     const riders = div.velo2Categories.reduce((s, c) => s + (overview.riderCountsByCategory[c] ?? 0), 0);
                                     const signedUp = !groupingChanged
-                                        ? overview.races.reduce((s, r) => s + (r.signupsByDivision[letter] ?? 0), 0)
+                                        && overview.signedUpRidersByDivision
+                                        ? overview.signedUpRidersByDivision[letter] ?? 0
                                         : null;
                                     return div.velo2Categories.map((cat, k) => {
                                         const i = order.indexOf(cat);
@@ -352,7 +356,7 @@ export default function SpecialsManager() {
                             </button>
                             {groupingChanged && totalSignups > 0 && (
                                 <span className="text-sm text-amber-700 dark:text-amber-300">
-                                    {totalSignups} er allerede tilmeldt — synkronisér løbene efter du har gemt.
+                                    Der er allerede {totalSignups} tilmeldinger — synkronisér løbene efter du har gemt.
                                 </span>
                             )}
                             {groupingChanged && (
