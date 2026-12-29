@@ -225,3 +225,20 @@ def test_overview_counts_a_rider_in_two_races_once(monkeypatch):
     ]
     assert [r["signups"] for r in overview["races"]] == [2, 2]
     assert [r["signupsByDivision"] for r in overview["races"]] == [{"A": 2}, {"A": 2}]
+
+
+@pytest.mark.parametrize("ids", [["835", "uidABC"], ["uidABC", "835"]])
+def test_leftover_login_doc_does_not_replace_the_rider(monkeypatch, ids):
+    import routes.admin_specials as mod
+
+    data = {"835": _rider("Sapphire", "835"), "uidABC": {"zwiftId": "835"}}
+    docs = []
+    for doc_id in ids:
+        doc = MagicMock(id=doc_id)
+        doc.to_dict.return_value = data[doc_id]
+        docs.append(doc)
+    db = MagicMock()
+    db.collection.return_value.stream.return_value = docs
+    monkeypatch.setattr(mod, "db", db)
+
+    assert mod._users_by_zwift_id() == {"835": _rider("Sapphire", "835")}

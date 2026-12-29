@@ -72,7 +72,9 @@ def _users_by_zwift_id() -> dict[str, dict[str, Any]]:
     for doc in db.collection("users").stream():
         data = doc.to_dict() or {}
         zid = str(data.get("zwiftId") or doc.id).strip()
-        if zid:
+        # A leftover login doc (id = auth uid) can carry the same zwiftId without any vELO2 data;
+        # the rider's own doc is the one keyed by the zwiftId.
+        if zid and (zid not in out or doc.id == zid):
             out[zid] = {**data, "zwiftId": zid}
     return out
 
