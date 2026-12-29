@@ -17,6 +17,7 @@ import {
     LiveResultsModal,
     CategoryResultsModal,
 } from '@/components/live-dashboard';
+import Throbber from '@/components/shared/Throbber';
 
 export default function LiveLinksPage() {
     const { user, isAdmin } = useAuth();
@@ -120,7 +121,7 @@ export default function LiveLinksPage() {
 
     // Loading state
     if (loading) {
-        return <div className="p-8 text-white">Loading races...</div>;
+        return <Throbber label="Loading races…" className="text-white!" />;
     }
 
     // Get currently viewing race

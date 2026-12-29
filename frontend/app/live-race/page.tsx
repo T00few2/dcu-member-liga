@@ -10,6 +10,7 @@ import LiveRaceCategoryTabs from '@/components/live-race/LiveRaceCategoryTabs';
 import UpcomingRaceCountdown from '@/components/live-race/UpcomingRaceCountdown';
 import { useLiveRaceView } from '@/hooks/live-race/useLiveRaceView';
 import type { RiderGroup } from '@/lib/live-race/cluster';
+import Throbber from '@/components/shared/Throbber';
 
 function LiveRacePageContent() {
     const searchParams = useSearchParams();
@@ -71,9 +72,7 @@ function LiveRacePageContent() {
 
     if (raceLoading || upcomingLoading) {
         return (
-            <div className="container mx-auto px-4 py-12 text-center text-muted-foreground">
-                Henter live løb…
-            </div>
+            <Throbber label="Henter live løb…" />
         );
     }
 
@@ -157,9 +156,7 @@ export default function LiveRacePage() {
     return (
         <Suspense
             fallback={
-                <div className="container mx-auto px-4 py-12 text-center text-muted-foreground">
-                    Henter live løb…
-                </div>
+                <Throbber label="Henter live løb…" />
             }
         >
             <LiveRacePageContent />

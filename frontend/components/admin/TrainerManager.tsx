@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
 import { useTrainersQuery } from '@/hooks/queries';
+import Throbber from '@/components/shared/Throbber';
 
 interface Trainer {
   id: string;
@@ -163,7 +164,7 @@ export default function TrainerManager() {
     }
   };
 
-  if (trainersQuery.isLoading) return <div className="text-center py-8">Loading trainers...</div>;
+  if (trainersQuery.isLoading) return <Throbber label="Loading trainers…" />;
 
   const approvedTrainers = trainers.filter(t => t.status === 'approved');
   const notApprovedTrainers = trainers.filter(t => t.status === 'not_approved');

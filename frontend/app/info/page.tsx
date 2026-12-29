@@ -22,6 +22,7 @@ import { DEFAULT_DIVISION_LEADER_JERSEY } from '@/lib/seasonJerseys';
 import { PARTICIPATION_RULES, SEASON_JERSEY_COPY, SEASON_JERSEY_INTRO } from '@/lib/infoCopy';
 import { dualRecordingGuideLines, verificationRuleLines } from '@/lib/verificationCopy';
 import VerificationRuleNotice from '@/components/public/VerificationRuleNotice';
+import Throbber from '@/components/shared/Throbber';
 
 function useVerificationCategoryNames(): { names: string[]; ready: boolean } {
     const { data: leagueSettings } = useLeagueSettingsQuery();
@@ -289,9 +290,7 @@ function UdstyrSection() {
                         </div>
 
                         {loading ? (
-                            <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
-                                Indlæser hometrainere...
-                            </div>
+                            <Throbber label="Indlæser hometrainere…" size="sm" className="px-4 py-6 justify-center" />
                         ) : filtered.length === 0 ? (
                             <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
                                 {trainers.length === 0 ? 'Ingen hometrainere registreret endnu.' : 'Ingen hometrainere matcher søgningen.'}
@@ -462,7 +461,7 @@ function RuterSection() {
             </p>
 
             {loading ? (
-                <p className="text-sm text-slate-500 dark:text-slate-400">Indlæser kalender…</p>
+                <Throbber label="Indlæser kalender…" size="sm" />
             ) : rows.length === 0 ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400">Ingen løb planlagt endnu.</p>
             ) : (
@@ -579,7 +578,7 @@ function DeltagendeHoldSection() {
     }, [leagueSettings?.clubKits]);
 
     if (isLoading) {
-        return <p className="text-slate-500 dark:text-slate-400">Indlæser klubtrøjer...</p>;
+        return <Throbber label="Indlæser klubtrøjer…" size="sm" />;
     }
 
     if (kits.length === 0) {
@@ -662,7 +661,7 @@ function SaesonTrojerSection() {
     ];
 
     if (isLoading) {
-        return <p className="text-slate-500 dark:text-slate-400">Indlæser sæsontrøjer...</p>;
+        return <Throbber label="Indlæser sæsontrøjer…" size="sm" />;
     }
 
     return (

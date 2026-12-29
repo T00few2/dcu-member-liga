@@ -196,3 +196,67 @@ body {
 .blog-editor-content a { color: var(--primary); text-decoration: underline; }
 .blog-content a:hover,
 .blog-editor-content a:hover { opacity: 0.8; }
+
+/* Throbber (components/shared/Throbber.tsx) */
+.throbber { overflow: visible; }
+/* Quick loads finish before it fades in, so it does not flash. */
+.throbber-appear { animation: throbber-appear 0.2s 0.15s ease-out backwards; }
+.throbber-wheel { animation: throbber-turn 0.9s linear infinite; }
+.throbber-crank { animation: throbber-turn 0.7s linear infinite; }
+.throbber-thigh { transform: rotate(-56.8deg); animation: throbber-thigh 0.7s linear infinite; }
+.throbber-shin { transform: rotate(60.5deg); animation: throbber-shin 0.7s linear infinite; }
+.throbber-thigh.throbber-far { transform: rotate(-44.2deg); }
+.throbber-shin.throbber-far { transform: rotate(78.3deg); }
+.throbber-far { animation-delay: -0.35s; }
+.throbber-body { animation: throbber-bob 0.35s ease-in-out infinite alternate; }
+.throbber-head { transform-origin: 74px 30px; animation: throbber-nod 0.7s ease-in-out infinite alternate; }
+.throbber-duck { transform-origin: 72px 102px; animation: throbber-duck 1.4s ease-in-out infinite alternate; }
+.throbber-sweat { animation: throbber-sweat 0.9s ease-in infinite; }
+@keyframes throbber-appear { from { opacity: 0; } }
+@keyframes throbber-turn { to { transform: rotate(360deg); } }
+@keyframes throbber-bob { to { transform: translateY(1.5px); } }
+@keyframes throbber-nod { from { transform: rotate(-4deg); } to { transform: rotate(7deg); } }
+@keyframes throbber-duck { from { transform: translateX(-9px) rotate(-7deg); } to { transform: translateX(7px) rotate(7deg); } }
+@keyframes throbber-sweat { from { opacity: 1; } to { opacity: 0; transform: translate(-26px, 16px); } }
+/* Joint angles that keep the shoe on the pedal through one turn of the crank. */
+@keyframes throbber-thigh {
+  0% { transform: rotate(-56.8deg); }
+  6.25% { transform: rotate(-48.1deg); }
+  12.5% { transform: rotate(-39.5deg); }
+  18.75% { transform: rotate(-32.9deg); }
+  25% { transform: rotate(-30.1deg); }
+  31.25% { transform: rotate(-31.1deg); }
+  37.5% { transform: rotate(-34.2deg); }
+  43.75% { transform: rotate(-38.6deg); }
+  50% { transform: rotate(-44.2deg); }
+  56.25% { transform: rotate(-50.7deg); }
+  62.5% { transform: rotate(-57.8deg); }
+  68.75% { transform: rotate(-64.5deg); }
+  75% { transform: rotate(-69.5deg); }
+  81.25% { transform: rotate(-71.2deg); }
+  87.5% { transform: rotate(-69.3deg); }
+  93.75% { transform: rotate(-64.2deg); }
+  100% { transform: rotate(-56.8deg); }
+}
+@keyframes throbber-shin {
+  0% { transform: rotate(60.5deg); }
+  6.25% { transform: rotate(47.9deg); }
+  12.5% { transform: rotate(37.0deg); }
+  18.75% { transform: rotate(30.9deg); }
+  25% { transform: rotate(32.9deg); }
+  31.25% { transform: rotate(41.7deg); }
+  37.5% { transform: rotate(53.6deg); }
+  43.75% { transform: rotate(66.3deg); }
+  50% { transform: rotate(78.3deg); }
+  56.25% { transform: rotate(88.5deg); }
+  62.5% { transform: rotate(95.8deg); }
+  68.75% { transform: rotate(99.3deg); }
+  75% { transform: rotate(98.3deg); }
+  81.25% { transform: rotate(92.9deg); }
+  87.5% { transform: rotate(84.1deg); }
+  93.75% { transform: rotate(72.9deg); }
+  100% { transform: rotate(60.5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .throbber * { animation: none; }
+}

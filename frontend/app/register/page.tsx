@@ -13,6 +13,7 @@ import CategoryTab from '@/components/register/CategoryTab';
 import { latestClassificationRaceId } from '@/lib/classificationTiebreak';
 import { wornSeasonJerseyForRider } from '@/lib/seasonJerseys';
 import { seasonEvents, seasonModeEnabled, seasonRaces } from '@/lib/seasonUi';
+import Throbber from '@/components/shared/Throbber';
 
 type RegisterTab = 'info' | 'kategori' | 'connections' | 'agreements';
 const REGISTER_TABS: RegisterTab[] = ['info', 'kategori', 'connections', 'agreements'];
@@ -161,7 +162,7 @@ function RegisterContent() {
     if (needsLogin) return <LoginRequired linkPending={linkPending} error={error} />;
 
     if (authLoading || fetchingProfile) {
-        return <div className="p-8 text-center text-muted-foreground">Indlæser profil...</div>;
+        return <Throbber label="Indlæser profil…" />;
     }
 
     const riderInfoProps = {
@@ -467,7 +468,7 @@ function RegisterContent() {
 
 export default function RegisterPage() {
     return (
-        <Suspense fallback={<div className="p-8 text-center text-muted-foreground">Indlæser...</div>}>
+        <Suspense fallback={<Throbber />}>
             <RegisterContent />
         </Suspense>
     );

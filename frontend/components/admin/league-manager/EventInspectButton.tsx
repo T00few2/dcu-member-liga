@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { API_URL } from '@/lib/api';
 import { auth } from '@/lib/firebase';
+import Throbber from '@/components/shared/Throbber';
 
 type Physics = {
     frameGrams: string | null;
@@ -340,7 +341,7 @@ export default function EventInspectButton({ eventId, eventSecret }: { eventId: 
                             <h2 className="text-base font-semibold">Event inspection · {eventId.trim()}</h2>
                             <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted-foreground hover:text-foreground">Close</button>
                         </div>
-                        {loading ? <p className="text-sm text-muted-foreground">Reading the event from Zwift…</p> : null}
+                        {loading ? <Throbber label="Reading the event from Zwift…" size="sm" /> : null}
                         {error ? <p className="text-sm text-red-600">{error}</p> : null}
                         {event ? <InspectBody event={event} /> : null}
                     </div>

@@ -1,6 +1,7 @@
 'use client';
 
 import { formatCopenhagenDateTime } from './utils';
+import Throbber from '@/components/shared/Throbber';
 
 function sourceLabel(source?: string | null) {
     return source === 'voluntary' ? 'Frivillig' : 'Stikprøve';
@@ -112,7 +113,7 @@ export default function WeightVerificationList({
                     </div>
 
                     {loading ? (
-                        <div className="text-center p-8 text-muted-foreground">Loading...</div>
+                        <Throbber />
                     ) : activeRequests.length === 0 ? (
                         <div className="text-center p-8 text-muted-foreground italic bg-muted/20 rounded">
                             No active requests.
@@ -161,7 +162,7 @@ export default function WeightVerificationList({
                     </div>
 
                     {loading ? (
-                        <div className="text-center p-8 text-muted-foreground">Loading...</div>
+                        <Throbber />
                     ) : pendingReviews.length === 0 ? (
                         <div className="text-center p-8 text-muted-foreground italic bg-muted/20 rounded">
                             No pending reviews. Good job!
@@ -267,7 +268,7 @@ export default function WeightVerificationList({
                 </div>
 
                 {loading ? (
-                    <div className="text-center p-8 text-muted-foreground">Loading...</div>
+                    <Throbber />
                 ) : approvedList.length === 0 ? (
                     <div className="text-center p-8 text-muted-foreground italic bg-muted/20 rounded">
                         No approved verifications found.
@@ -328,7 +329,7 @@ export default function WeightVerificationList({
                 </div>
 
                 {loading ? (
-                    <div className="text-center p-8 text-muted-foreground">Loading...</div>
+                    <Throbber />
                 ) : rejectedList.length === 0 ? (
                     <div className="text-center p-8 text-muted-foreground italic bg-muted/20 rounded">
                         No rejected verifications found.

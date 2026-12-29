@@ -21,6 +21,7 @@ import {
     buildLegacyStandingColumns,
     processStandingsForDisplay,
 } from '@/lib/seasonUi';
+import Throbber from '@/components/shared/Throbber';
 
 interface ArchiveSummary {
     id: string;
@@ -274,7 +275,7 @@ export default function HistorikPage() {
     const archives = archivesQuery.data ?? [];
 
     if (archivesQuery.isLoading) {
-        return <div className="p-8 text-center text-muted-foreground">Indlæser historik...</div>;
+        return <Throbber label="Indlæser historik…" />;
     }
 
     if (archives.length === 0) {
@@ -302,7 +303,7 @@ export default function HistorikPage() {
             </div>
 
             {archiveDetailQuery.isLoading ? (
-                <div className="p-8 text-center text-muted-foreground">Indlæser sæson...</div>
+                <Throbber label="Indlæser sæson…" />
             ) : archiveDetail && (
                 <>
                     <div className="flex gap-4 mb-8 border-b border-border">

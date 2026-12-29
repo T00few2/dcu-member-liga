@@ -12,6 +12,7 @@ import { TimeTrialTable } from '@/components/live/TimeTrialTable';
 import { StandingsTable } from '@/components/live/StandingsTable';
 import { resolveColor } from '@/lib/colors';
 import { OverlayConfig, EventCategoryConfig } from '@/types/live';
+import Throbber from '@/components/shared/Throbber';
 
 export default function LiveResultsPage() {
     const params = useParams();
@@ -90,7 +91,7 @@ export default function LiveResultsPage() {
         dependencies: [race, viewMode, standings, limit]
     });
 
-    if (loading) return <div className="p-8 text-white font-bold text-2xl">Loading Live Data...</div>;
+    if (loading) return <Throbber label="Loading Live Data…" className="text-white!" />;
     if (error) return <div className="p-8 text-red-500 font-bold text-2xl">{error}</div>;
     if (!race) return null;
 

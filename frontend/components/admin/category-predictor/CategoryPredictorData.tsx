@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { API_URL } from '@/lib/api';
+import Throbber from '@/components/shared/Throbber';
 
 interface LeagueRiders {
   total: number;
@@ -136,7 +137,7 @@ export default function CategoryPredictorData({ user }: { user: User | null }) {
         </p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {!data && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {!data && <Throbber size="sm" />}
 
       {data && (
         <section className="space-y-2">

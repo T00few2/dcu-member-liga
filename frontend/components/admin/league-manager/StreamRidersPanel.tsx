@@ -7,6 +7,7 @@ import {
   useStreamRidersQuery,
 } from '@/hooks/queries/useStreamRidersQuery';
 import type { StreamRiderRow } from '@/hooks/queries/useStreamRidersQuery';
+import Throbber from '@/components/shared/Throbber';
 
 interface StreamRidersPanelProps {
   categoryOptions: string[];
@@ -127,7 +128,7 @@ export default function StreamRidersPanel({
       {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
 
       {isFetching && riders.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <Throbber size="sm" />
       ) : riders.length === 0 ? (
         <p className="text-sm text-muted-foreground">No stream riders.</p>
       ) : (

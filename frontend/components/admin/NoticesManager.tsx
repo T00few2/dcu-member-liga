@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useAdminNoticesQuery } from '@/hooks/queries';
 import { NoticeForm, NoticeList } from './notices/NoticeEditor';
+import Throbber from '@/components/shared/Throbber';
 
 /** Admin tab: notices for all riders or one rider, shown under the navbar when they're logged in. */
 export default function NoticesManager() {
@@ -31,7 +32,7 @@ export default function NoticesManager() {
                 )}
             </div>
             {creating && <NoticeForm onDone={() => setCreating(false)} />}
-            {isLoading && <p className="text-sm text-muted-foreground">Loading notices…</p>}
+            {isLoading && <Throbber label="Loading notices…" size="sm" />}
             {error && <p className="text-sm text-red-600">{error instanceof Error ? error.message : 'Could not load notices'}</p>}
             {!isLoading && !error && <NoticeList notices={visible} />}
             {removedCount > 0 && (

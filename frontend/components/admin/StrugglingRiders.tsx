@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { User } from 'firebase/auth';
 import { API_URL } from '@/lib/api';
+import Throbber from '@/components/shared/Throbber';
 
 export interface LeagueSummary {
   races: number;
@@ -82,7 +83,7 @@ export default function StrugglingRiders({ user }: { user: User | null }) {
     }
   }
 
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (isLoading) return <Throbber size="sm" />;
   if (error) return <p className="text-sm text-red-600">{error instanceof Error ? error.message : 'Could not load'}</p>;
   const riders = data?.riders ?? [];
   const t = data?.thresholds;

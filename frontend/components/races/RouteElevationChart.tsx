@@ -19,6 +19,7 @@ import {
 import type { Sprint } from '@/types/live';
 import { useRaceSegmentsQuery, useRouteElevationQuery } from '@/hooks/queries';
 import { leadInLengthMetres, mergeElevationProfileWithLapBanners, tileElevationArrays, tileProfileSegments, withLeadInElevation } from '@/lib/routeProfileSegments';
+import Throbber from '@/components/shared/Throbber';
 
 interface RouteSegment {
     from: number;
@@ -573,9 +574,7 @@ export default function RouteElevationChart({
 
     if (!enabled || loading) {
         return (
-            <div className="h-28 flex items-center justify-center text-muted-foreground text-xs">
-                Henter ruteprofil…
-            </div>
+            <Throbber label="Henter ruteprofil…" size="sm" className="h-28 justify-center" />
         );
     }
 

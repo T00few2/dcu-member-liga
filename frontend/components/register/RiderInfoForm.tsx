@@ -5,6 +5,7 @@ import ClubKitCard from '@/components/register/ClubKitCard';
 import SeasonJerseyCard from '@/components/register/SeasonJerseyCard';
 import type { ClubKitPayload } from '@/lib/clubKitCopy';
 import type { WornSeasonJersey } from '@/lib/seasonJerseys';
+import Throbber from '@/components/shared/Throbber';
 
 interface Club {
     name: string;
@@ -137,7 +138,7 @@ export default function RiderInfoForm({
                 <div>
                     <label htmlFor="rider-club" className="block font-semibold text-card-foreground mb-1">DCU Klub</label>
                     {loadingClubs ? (
-                        <p className="text-sm text-muted-foreground">Indlæser klubber...</p>
+                        <Throbber label="Indlæser klubber…" size="sm" />
                     ) : clubsError ? (
                         <p className="text-sm text-red-600">{clubsError}</p>
                     ) : (
@@ -242,7 +243,7 @@ export default function RiderInfoForm({
                 <div>
                     <label htmlFor="rider-trainer" className="block font-semibold text-card-foreground mb-1">Hometrainer / Wattmåler</label>
                     {loadingTrainers ? (
-                        <p className="text-sm text-muted-foreground">Indlæser hometrainere...</p>
+                        <Throbber label="Indlæser hometrainere…" size="sm" />
                     ) : trainersError ? (
                         <p className="text-sm text-red-600">{trainersError}</p>
                     ) : (

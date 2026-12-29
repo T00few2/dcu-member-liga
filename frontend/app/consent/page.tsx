@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
+import Throbber from '@/components/shared/Throbber';
 
 export default function ConsentPage() {
   const { user, loading, needsConsentUpdate, refreshProfile, requiredDataPolicyVersion, requiredPublicResultsConsentVersion } = useAuth();
@@ -66,7 +67,7 @@ export default function ConsentPage() {
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Indlæser...</div>;
+  if (loading) return <Throbber />;
   if (!user) return null;
 
   return (

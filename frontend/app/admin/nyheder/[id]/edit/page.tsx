@@ -14,6 +14,7 @@ import CoverImagePositioner from '@/components/admin/CoverImagePositioner';
 import { DEFAULT_COVER_POSITION, type CoverPosition } from '@/lib/coverPosition';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '@/lib/firebase';
+import Throbber from '@/components/shared/Throbber';
 
 const BlogEditor = dynamic(() => import('@/components/blog/BlogEditor'), { ssr: false });
 
@@ -108,7 +109,7 @@ export default function EditPostPage() {
         }
     };
 
-    if (authLoading || postLoading) return <div className="p-8 text-center">Loading...</div>;
+    if (authLoading || postLoading) return <Throbber />;
     if (!isAdmin) return null;
 
     return (

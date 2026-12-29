@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
 import { takePendingLink } from '@/lib/pendingLink';
+import Throbber from '@/components/shared/Throbber';
 
 const ERROR_MESSAGES: Record<string, string> = {
     access_denied: 'Du afbrød login hos Zwift.',
@@ -84,16 +85,13 @@ function ZwiftSignInContent() {
     }
 
     return (
-        <div className="flex flex-col items-center justify-center gap-4 mt-24" aria-live="polite">
-            <div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
-            <p className="text-muted-foreground text-sm font-medium">Logger ind med Zwift…</p>
-        </div>
+        <Throbber label="Logger ind med Zwift…" className="mt-16" />
     );
 }
 
 export default function ZwiftSignInPage() {
     return (
-        <Suspense fallback={<div className="p-8 text-center text-muted-foreground">Indlæser...</div>}>
+        <Suspense fallback={<Throbber />}>
             <ZwiftSignInContent />
         </Suspense>
     );

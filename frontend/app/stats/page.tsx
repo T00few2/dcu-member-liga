@@ -36,6 +36,7 @@ import type {
     SprintXAxisMode,
     StatsMode,
 } from './_lib/stats-types';
+import Throbber from '@/components/shared/Throbber';
 
 export default function MyStatsPage() {
     const router = useRouter();
@@ -606,7 +607,7 @@ export default function MyStatsPage() {
         });
     };
     if (isLoading) {
-        return <div className="p-12 text-center text-muted-foreground">Indlæser din statistik...</div>;
+        return <Throbber label="Indlæser din statistik…" />;
     }
 
     if (!selectedRace) {

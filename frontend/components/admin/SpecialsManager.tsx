@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
 import { formatDateShort, fromTimestamp } from '@/lib/formatDate';
 import { VELO2_DIVISION_NAMES } from '@/lib/ligaCategories';
+import Throbber from '@/components/shared/Throbber';
 
 interface SpecialEventListItem {
     id: string;
@@ -102,15 +103,6 @@ function signedUpByDivision(divisions: DivisionDef[], signedUp: SignedUpRiders[]
 }
 
 const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
-
-function Loading() {
-    return (
-        <div role="status" className="flex items-center justify-center gap-3 p-12 text-muted-foreground">
-            <span className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
-            Indlæser…
-        </div>
-    );
-}
 
 const HOURS_BEFORE_START_WARNING = 24;
 
@@ -259,7 +251,7 @@ export default function SpecialsManager() {
         }
     };
 
-    if (events === null) return <Loading />;
+    if (events === null) return <Throbber />;
     if (events.length === 0) {
         return (
             <div className="bg-card border border-border rounded-lg p-6 text-muted-foreground">
@@ -298,7 +290,7 @@ export default function SpecialsManager() {
                 <div className="rounded border border-border bg-muted/40 px-4 py-3 text-sm">{message}</div>
             )}
 
-            {!overview && busy && <Loading />}
+            {!overview && busy && <Throbber />}
 
             {overview && (
                 <>

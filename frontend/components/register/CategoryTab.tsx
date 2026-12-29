@@ -13,6 +13,7 @@ import {
     ratingMatchingCategoryBounds,
     type LigaCategoryDef,
 } from '@/lib/ligaCategories';
+import Throbber from '@/components/shared/Throbber';
 
 const GRACE_POINTS_FALLBACK = 35;
 
@@ -165,9 +166,7 @@ export default function CategoryTab() {
 
     if (loading) {
         return (
-            <div className="flex items-center justify-center py-12">
-                <div className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
-            </div>
+            <Throbber />
         );
     }
 

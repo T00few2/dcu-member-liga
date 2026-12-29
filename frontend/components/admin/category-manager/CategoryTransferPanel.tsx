@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context';
 import { API_URL } from '@/lib/api';
 import type { RiderEntry } from './types';
 import { PreviewBlock, type Preview } from './TransferPreview';
+import Throbber from '@/components/shared/Throbber';
 
 type TransferRow = {
   id: string;
@@ -207,7 +208,7 @@ export default function CategoryTransferPanel({ riders, categories }: Props) {
 
       <div>
         <h3 className="font-medium text-card-foreground">History</h3>
-        {historyQuery.isLoading && <p className="text-sm text-muted-foreground">Loading moves…</p>}
+        {historyQuery.isLoading && <Throbber label="Loading moves…" size="sm" />}
         {historyQuery.isError && <p className="text-sm text-red-600">Could not load moves.</p>}
         <ul className="mt-2 space-y-2 max-h-80 overflow-y-auto pr-1">
           {(historyQuery.data ?? []).map((item) => (

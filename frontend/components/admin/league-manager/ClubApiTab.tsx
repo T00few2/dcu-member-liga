@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { API_URL } from '@/lib/api';
+import Throbber from '@/components/shared/Throbber';
 
 interface ClubApiTabProps {
     user: User | null;
@@ -248,7 +249,7 @@ export default function ClubApiTab({ user }: ClubApiTabProps) {
 
             <div className="bg-card border border-border rounded-lg overflow-hidden">
                 {loading ? (
-                    <p className="p-4 text-sm text-muted-foreground">Loading…</p>
+                    <Throbber size="sm" className="p-4" />
                 ) : clients.length === 0 ? (
                     <p className="p-4 text-sm text-muted-foreground">No club API logins yet.</p>
                 ) : (

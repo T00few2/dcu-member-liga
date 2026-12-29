@@ -2,6 +2,7 @@
 
 import { useRoutesQuery } from '@/hooks/queries';
 import { RoutePlanningTab } from '@/components/admin/league-manager';
+import Throbber from '@/components/shared/Throbber';
 
 export default function RoutePlannerPage() {
     const routesQuery = useRoutesQuery();
@@ -17,7 +18,7 @@ export default function RoutePlannerPage() {
             </p>
 
             {routesQuery.isLoading ? (
-                <div className="p-8 text-center text-muted-foreground">Indlæser ruter...</div>
+                <Throbber label="Indlæser ruter…" />
             ) : (
                 <RoutePlanningTab routes={routes} />
             )}

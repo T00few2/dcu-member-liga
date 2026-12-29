@@ -13,6 +13,7 @@ import { formatTime, formatGap } from '@/app/results/_components/formatTime';
 import { getConfiguredSprintsForCategory, resolveSprintColumns, sprintResultLabel } from '@/lib/sprintColumns';
 import { segmentModeForDisplay } from '@/lib/racePointsSplit';
 import DeclassifiedBadge, { isRiderDeclassified } from '@/components/DeclassifiedBadge';
+import Throbber from '@/components/shared/Throbber';
 
 interface Props {
     race: Race | null;
@@ -123,7 +124,7 @@ export function LiveResultsView({
                 </p>
             )}
 
-            {loading && <p className="text-sm text-muted-foreground">Henter resultater…</p>}
+            {loading && <Throbber label="Henter resultater…" size="sm" />}
 
             {!loading && rows.length === 0 && (
                 <p className="text-sm text-muted-foreground">

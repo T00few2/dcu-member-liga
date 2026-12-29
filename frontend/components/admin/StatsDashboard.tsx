@@ -18,6 +18,7 @@ import {
     PieChart, Pie, Cell, Legend,
     LineChart, Line,
 } from 'recharts';
+import Throbber from '@/components/shared/Throbber';
 
 // ── Category colour mapping (matches ZwiftRacing tier colours) ────────────────
 const CATEGORY_COLORS: Record<string, string> = {
@@ -216,9 +217,7 @@ export default function StatsDashboard() {
 
     if (statsQuery.isLoading) {
         return (
-            <div className="flex items-center justify-center py-20 text-muted-foreground">
-                Loading stats…
-            </div>
+            <Throbber label="Loading stats…" />
         );
     }
 
@@ -788,7 +787,7 @@ function RaceSignupCompare({ stats }: { stats: StatsData }) {
                     Race signup history is not in this stats response yet — hit Refresh to reload it.
                 </p>
             ) : racesQuery.isLoading && races.length === 0 ? (
-                <p className="text-muted-foreground text-sm">Loading races…</p>
+                <Throbber label="Loading races…" size="sm" />
             ) : racesQuery.isError ? (
                 <p className="text-muted-foreground text-sm">
                     Race dates could not be loaded, so the curves cannot be lined up.

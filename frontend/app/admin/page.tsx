@@ -18,6 +18,7 @@ import UserDetailsTab from '@/components/admin/UserDetailsTab';
 import NoticesManager from '@/components/admin/NoticesManager';
 import PostsManager from '@/components/admin/PostsManager';
 import SpecialsManager from '@/components/admin/SpecialsManager';
+import Throbber from '@/components/shared/Throbber';
 
 type AdminSection = 'league' | 'categories' | 'specials' | 'predictor' | 'agent' | 'verification' | 'weight' | 'trainers' | 'users' | 'stats' | 'policies' | 'nyheder';
 const ADMIN_SECTIONS: AdminSection[] = ['league', 'categories', 'specials', 'predictor', 'agent', 'verification', 'weight', 'trainers', 'users', 'stats', 'policies', 'nyheder'];
@@ -117,7 +118,7 @@ function AdminPageContent() {
     updateAdminUrl('users', undefined, 'details', userId);
   }, [updateAdminUrl]);
 
-  if (authLoading) return <div className="p-8 text-center">Loading...</div>;
+  if (authLoading) return <Throbber />;
   if (!user) return null;
 
   if (!isAdmin) {
@@ -290,7 +291,7 @@ function AdminPageContent() {
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center">Loading...</div>}>
+    <Suspense fallback={<Throbber />}>
       <AdminPageContent />
     </Suspense>
   );
