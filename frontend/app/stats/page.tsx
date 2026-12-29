@@ -607,7 +607,7 @@ export default function MyStatsPage() {
         });
     };
     if (isLoading) {
-        return <Throbber label="Indlæser din statistik…" />;
+        return <Throbber label="Indlæser din statistik…" size="page" />;
     }
 
     if (!selectedRace) {

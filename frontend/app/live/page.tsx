@@ -121,7 +121,11 @@ export default function LiveLinksPage() {
 
     // Loading state
     if (loading) {
-        return <Throbber label="Loading races…" className="text-white!" />;
+        return (
+            <div className="min-h-screen bg-live-bg">
+                <Throbber label="Loading races…" size="page" className="text-live-fg!" />
+            </div>
+        );
     }
 
     // Get currently viewing race

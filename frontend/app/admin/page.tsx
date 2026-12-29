@@ -118,7 +118,7 @@ function AdminPageContent() {
     updateAdminUrl('users', undefined, 'details', userId);
   }, [updateAdminUrl]);
 
-  if (authLoading) return <Throbber />;
+  if (authLoading) return <Throbber size="page" />;
   if (!user) return null;
 
   if (!isAdmin) {
@@ -291,7 +291,7 @@ function AdminPageContent() {
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={<Throbber />}>
+    <Suspense fallback={<Throbber size="page" />}>
       <AdminPageContent />
     </Suspense>
   );

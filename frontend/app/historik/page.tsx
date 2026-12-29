@@ -275,7 +275,7 @@ export default function HistorikPage() {
     const archives = archivesQuery.data ?? [];
 
     if (archivesQuery.isLoading) {
-        return <Throbber label="Indlæser historik…" />;
+        return <Throbber label="Indlæser historik…" size="page" />;
     }
 
     if (archives.length === 0) {

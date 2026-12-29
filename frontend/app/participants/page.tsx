@@ -293,7 +293,7 @@ function ParticipantsPageContent() {
 
   // isPending also covers the moment before sign-in resolves (query not yet enabled),
   // without waiting for the rest of the auth chain (profile, claims).
-  if (participantsQuery.isPending) return <Throbber label="Indlæser deltagere…" />;
+  if (participantsQuery.isPending) return <Throbber label="Indlæser deltagere…" size="page" />;
 
   if (participantsQuery.isError) return <div className="p-8 text-center text-red-600">Kunne ikke hente deltagere</div>;
 
@@ -556,7 +556,7 @@ function ParticipantsPageContent() {
 
 export default function ParticipantsPage() {
   return (
-    <Suspense fallback={<Throbber label="Indlæser deltagere…" />}>
+    <Suspense fallback={<Throbber label="Indlæser deltagere…" size="page" />}>
       <ParticipantsPageContent />
     </Suspense>
   );

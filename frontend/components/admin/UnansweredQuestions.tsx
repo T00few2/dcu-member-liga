@@ -121,7 +121,7 @@ export default function UnansweredQuestions({ user }: { user: User | null }) {
         ))}
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {isLoading && <Throbber size="sm" />}
+      {isLoading && <Throbber />}
       {!isLoading && items.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {view === 'open' ? 'No unanswered questions.' : 'Nothing solved yet.'}

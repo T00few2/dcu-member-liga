@@ -290,7 +290,7 @@ function UdstyrSection() {
                         </div>
 
                         {loading ? (
-                            <Throbber label="Indlæser hometrainere…" size="sm" className="px-4 py-6 justify-center" />
+                            <Throbber label="Indlæser hometrainere…" />
                         ) : filtered.length === 0 ? (
                             <div className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
                                 {trainers.length === 0 ? 'Ingen hometrainere registreret endnu.' : 'Ingen hometrainere matcher søgningen.'}
@@ -461,7 +461,7 @@ function RuterSection() {
             </p>
 
             {loading ? (
-                <Throbber label="Indlæser kalender…" size="sm" />
+                <Throbber label="Indlæser kalender…" />
             ) : rows.length === 0 ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400">Ingen løb planlagt endnu.</p>
             ) : (
@@ -578,7 +578,7 @@ function DeltagendeHoldSection() {
     }, [leagueSettings?.clubKits]);
 
     if (isLoading) {
-        return <Throbber label="Indlæser klubtrøjer…" size="sm" />;
+        return <Throbber label="Indlæser klubtrøjer…" />;
     }
 
     if (kits.length === 0) {
@@ -661,7 +661,7 @@ function SaesonTrojerSection() {
     ];
 
     if (isLoading) {
-        return <Throbber label="Indlæser sæsontrøjer…" size="sm" />;
+        return <Throbber label="Indlæser sæsontrøjer…" />;
     }
 
     return (

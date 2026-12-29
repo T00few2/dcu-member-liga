@@ -91,7 +91,14 @@ export default function LiveResultsPage() {
         dependencies: [race, viewMode, standings, limit]
     });
 
-    if (loading) return <Throbber label="Loading Live Data…" className="text-white!" />;
+    if (loading) {
+        const background = isFull ? 'bg-slate-600' : isTransparent ? 'bg-transparent' : 'bg-live-bg';
+        return (
+            <div className={`fixed inset-0 z-50 flex items-center justify-center ${background}`}>
+                <Throbber label="Loading Live Data…" className="text-white!" />
+            </div>
+        );
+    }
     if (error) return <div className="p-8 text-red-500 font-bold text-2xl">{error}</div>;
     if (!race) return null;
 

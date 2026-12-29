@@ -87,7 +87,7 @@ export default function NewPostPage() {
         }
     };
 
-    if (authLoading) return <Throbber />;
+    if (authLoading) return <Throbber size="page" />;
     if (!isAdmin) return null;
 
     return (

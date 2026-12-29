@@ -61,11 +61,7 @@ export default function Home() {
         : null;
 
     if (loading && user) {
-        return (
-            <div className="min-h-screen flex items-center justify-center">
-                <Throbber />
-            </div>
-        );
+        return <Throbber size="page" />;
     }
 
     if (!user || !isRegistered) {

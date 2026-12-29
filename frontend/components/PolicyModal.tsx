@@ -46,7 +46,7 @@ export default function PolicyModal({
 
                 <div className="p-4 sm:p-6 overflow-y-auto w-full custom-scrollbar relative">
                     {loading ? (
-                        <Throbber className="min-h-[40vh]" />
+                        <Throbber className="min-h-[40vh]!" />
                     ) : error ? (
                         <div className="bg-red-50 text-red-700 p-4 rounded-md mb-6 border border-red-200 min-h-[40vh]">
                             {error}

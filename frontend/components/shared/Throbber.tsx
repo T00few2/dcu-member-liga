@@ -132,25 +132,32 @@ function Viking({ className }: { className: string }) {
     );
 }
 
+type Size = 'page' | 'lg' | 'sm';
+
+// Each size brings its own breathing room, so callers need no wrapper or margins.
+const STACKED = 'flex-col justify-center gap-3 p-8 text-center text-sm font-medium';
+const LAYOUT: Record<Size, string> = {
+    page: `min-h-[70dvh] ${STACKED}`,
+    lg: `min-h-64 ${STACKED}`,
+    sm: 'gap-3 py-3 text-sm',
+};
+
 interface ThrobberProps {
     /** What is loading. Only screen readers get this; everyone else gets a joke. */
     label?: string;
-    /** `lg` stands alone in a page or panel, `sm` sits where a line of text would. */
-    size?: 'lg' | 'sm';
+    /** `page` stands in for a whole page, `lg` for a tab, table or card body, `sm` for a line of text. */
+    size?: Size;
     className?: string;
 }
 
 export default function Throbber({ label = 'Indlæser…', size = 'lg', className = '' }: ThrobberProps) {
     const quip = useQuip();
-    const large = size === 'lg';
     return (
         <div
             role="status"
-            className={`throbber-appear flex items-center text-muted-foreground ${
-                large ? 'flex-col justify-center gap-3 p-8 text-center text-sm font-medium' : 'gap-2 text-xs'
-            } ${className}`}
+            className={`throbber-appear flex items-center text-muted-foreground ${LAYOUT[size]} ${className}`}
         >
-            <Viking className={large ? 'h-28 w-auto' : 'h-10 w-auto shrink-0'} />
+            <Viking className={size === 'sm' ? 'h-10 w-auto shrink-0' : 'h-28 w-auto shrink-0'} />
             <span className="sr-only">{label}</span>
             <span aria-hidden="true">{quip}</span>
         </div>

@@ -426,7 +426,7 @@ export default function DivisionAgent({ user }: { user: User | null }) {
       </div>
       {tab === 'unanswered' && <UnansweredQuestions user={user} />}
       {tab === 'struggling' && <StrugglingRiders user={user} />}
-      {(tab === 'pending' || tab === 'history') && isLoading && <Throbber size="sm" />}
+      {(tab === 'pending' || tab === 'history') && isLoading && <Throbber />}
       {(tab === 'pending' || tab === 'history') && !isLoading && proposals.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {tab === 'pending' ? 'No proposals waiting.' : 'No decisions yet.'}
