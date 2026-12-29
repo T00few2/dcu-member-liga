@@ -72,7 +72,7 @@ function LiveRacePageContent() {
 
     if (raceLoading || upcomingLoading) {
         return (
-            <Throbber label="Henter live løb…" />
+            <Throbber label="Henter live løb…" size="page" />
         );
     }
 
@@ -156,7 +156,7 @@ export default function LiveRacePage() {
     return (
         <Suspense
             fallback={
-                <Throbber label="Henter live løb…" />
+                <Throbber label="Henter live løb…" size="page" />
             }
         >
             <LiveRacePageContent />

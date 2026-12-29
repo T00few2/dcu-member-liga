@@ -109,7 +109,7 @@ export default function EditPostPage() {
         }
     };
 
-    if (authLoading || postLoading) return <Throbber />;
+    if (authLoading || postLoading) return <Throbber size="page" />;
     if (!isAdmin) return null;
 
     return (

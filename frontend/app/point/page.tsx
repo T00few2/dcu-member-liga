@@ -71,7 +71,7 @@ export default function PointPage() {
     }, [settings]);
 
     if (settingsQuery.isLoading) {
-        return <Throbber label="Indlæser pointskalaer…" />;
+        return <Throbber label="Indlæser pointskalaer…" size="page" />;
     }
 
     if (settingsQuery.isError) {

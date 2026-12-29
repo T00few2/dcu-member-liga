@@ -162,7 +162,7 @@ function RegisterContent() {
     if (needsLogin) return <LoginRequired linkPending={linkPending} error={error} />;
 
     if (authLoading || fetchingProfile) {
-        return <Throbber label="Indlæser profil…" />;
+        return <Throbber label="Indlæser profil…" size="page" />;
     }
 
     const riderInfoProps = {
@@ -468,7 +468,7 @@ function RegisterContent() {
 
 export default function RegisterPage() {
     return (
-        <Suspense fallback={<Throbber />}>
+        <Suspense fallback={<Throbber size="page" />}>
             <RegisterContent />
         </Suspense>
     );

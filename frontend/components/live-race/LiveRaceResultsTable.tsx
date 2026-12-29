@@ -124,7 +124,7 @@ export function LiveResultsView({
                 </p>
             )}
 
-            {loading && <Throbber label="Henter resultater…" size="sm" />}
+            {loading && <Throbber label="Henter resultater…" />}
 
             {!loading && rows.length === 0 && (
                 <p className="text-sm text-muted-foreground">

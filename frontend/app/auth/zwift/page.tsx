@@ -85,13 +85,13 @@ function ZwiftSignInContent() {
     }
 
     return (
-        <Throbber label="Logger ind med Zwift…" className="mt-16" />
+        <Throbber label="Logger ind med Zwift…" size="page" />
     );
 }
 
 export default function ZwiftSignInPage() {
     return (
-        <Suspense fallback={<Throbber />}>
+        <Suspense fallback={<Throbber size="page" />}>
             <ZwiftSignInContent />
         </Suspense>
     );

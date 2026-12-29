@@ -276,7 +276,7 @@ export default function SchedulePage() {
     const isLoading = racesQuery.isLoading || settingsQuery.isLoading || stageRacesQuery.isLoading;
 
     if (isLoading) {
-        return <Throbber label="Indlæser kalender…" />;
+        return <Throbber label="Indlæser kalender…" size="page" />;
     }
 
     if (debugMode) {

@@ -787,7 +787,7 @@ function RaceSignupCompare({ stats }: { stats: StatsData }) {
                     Race signup history is not in this stats response yet — hit Refresh to reload it.
                 </p>
             ) : racesQuery.isLoading && races.length === 0 ? (
-                <Throbber label="Loading races…" size="sm" />
+                <Throbber label="Loading races…" />
             ) : racesQuery.isError ? (
                 <p className="text-muted-foreground text-sm">
                     Race dates could not be loaded, so the curves cannot be lined up.

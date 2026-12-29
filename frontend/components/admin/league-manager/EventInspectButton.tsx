@@ -341,7 +341,7 @@ export default function EventInspectButton({ eventId, eventSecret }: { eventId: 
                             <h2 className="text-base font-semibold">Event inspection · {eventId.trim()}</h2>
                             <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted-foreground hover:text-foreground">Close</button>
                         </div>
-                        {loading ? <Throbber label="Reading the event from Zwift…" size="sm" /> : null}
+                        {loading ? <Throbber label="Reading the event from Zwift…" /> : null}
                         {error ? <p className="text-sm text-red-600">{error}</p> : null}
                         {event ? <InspectBody event={event} /> : null}
                     </div>

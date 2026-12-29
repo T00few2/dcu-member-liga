@@ -202,7 +202,7 @@ export default function UserVerificationHistory({
             {/* Race History */}
             <SectionCard title={`Race History${races.length > 0 ? ` (${races.length})` : ''}`}>
                 {loadingRaces ? (
-                    <Throbber label="Loading races…" size="sm" className="py-4 justify-center" />
+                    <Throbber label="Loading races…" size="sm" className="justify-center" />
                 ) : races.length === 0 ? (
                     <div className="text-sm text-muted-foreground py-4 text-center">No races found.</div>
                 ) : (

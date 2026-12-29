@@ -112,7 +112,7 @@ export default function PostAuthorSelect({ poster, value, onChange }: PostAuthor
                             </li>
                         )}
                         {participantsQuery.isLoading && (
-                            <li className="px-3 py-2"><Throbber label="Indlæser deltagere…" size="sm" /></li>
+                            <li className="px-3"><Throbber label="Indlæser deltagere…" size="sm" /></li>
                         )}
                         {!participantsQuery.isLoading && filtered.map(p => {
                             const selected = value.authorZwiftId === p.zwiftId;

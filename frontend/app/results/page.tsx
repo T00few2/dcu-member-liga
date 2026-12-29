@@ -734,7 +734,7 @@ export default function ResultsPage() {
     const isLoading = authLoading || racesQuery.isLoading || settingsQuery.isLoading || liveStandingsDoc.loading;
 
     if (isLoading) {
-        return <Throbber label="Indlæser resultater…" />;
+        return <Throbber label="Indlæser resultater…" size="page" />;
     }
 
     if (!isRegistered) return null;
@@ -873,7 +873,7 @@ export default function ResultsPage() {
                 <p className="mb-6 text-sm text-destructive">Kvindestilling kunne ikke hentes.</p>
             )}
             {womenLoading ? (
-                <Throbber label="Indlæser kvindestilling…" size="sm" />
+                <Throbber label="Indlæser kvindestilling…" />
             ) : (
             <>
             <div className="flex gap-4 mb-8 border-b border-border overflow-x-auto">

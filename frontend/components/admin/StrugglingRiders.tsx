@@ -83,7 +83,7 @@ export default function StrugglingRiders({ user }: { user: User | null }) {
     }
   }
 
-  if (isLoading) return <Throbber size="sm" />;
+  if (isLoading) return <Throbber />;
   if (error) return <p className="text-sm text-red-600">{error instanceof Error ? error.message : 'Could not load'}</p>;
   const riders = data?.riders ?? [];
   const t = data?.thresholds;

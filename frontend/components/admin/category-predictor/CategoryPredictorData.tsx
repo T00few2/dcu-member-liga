@@ -137,7 +137,7 @@ export default function CategoryPredictorData({ user }: { user: User | null }) {
         </p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {!data && <Throbber size="sm" />}
+      {!data && <Throbber />}
 
       {data && (
         <section className="space-y-2">

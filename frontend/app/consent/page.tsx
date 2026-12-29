@@ -67,7 +67,7 @@ export default function ConsentPage() {
     }
   };
 
-  if (loading) return <Throbber />;
+  if (loading) return <Throbber size="page" />;
   if (!user) return null;
 
   return (

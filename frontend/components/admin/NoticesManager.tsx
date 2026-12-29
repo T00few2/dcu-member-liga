@@ -32,7 +32,7 @@ export default function NoticesManager() {
                 )}
             </div>
             {creating && <NoticeForm onDone={() => setCreating(false)} />}
-            {isLoading && <Throbber label="Loading notices…" size="sm" />}
+            {isLoading && <Throbber label="Loading notices…" />}
             {error && <p className="text-sm text-red-600">{error instanceof Error ? error.message : 'Could not load notices'}</p>}
             {!isLoading && !error && <NoticeList notices={visible} />}
             {removedCount > 0 && (

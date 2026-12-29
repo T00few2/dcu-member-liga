@@ -249,7 +249,7 @@ export default function ClubApiTab({ user }: ClubApiTabProps) {
 
             <div className="bg-card border border-border rounded-lg overflow-hidden">
                 {loading ? (
-                    <Throbber size="sm" className="p-4" />
+                    <Throbber size="sm" className="px-4" />
                 ) : clients.length === 0 ? (
                     <p className="p-4 text-sm text-muted-foreground">No club API logins yet.</p>
                 ) : (
