@@ -21,7 +21,7 @@ interface DivisionDef {
 
 interface SignedUpRiders {
     category: string;
-    chosenDivision: string | null;
+    chosenCategory: string | null;
     riders: number;
 }
 
@@ -87,14 +87,15 @@ function divisionsFromMergeFlags(order: string[], merged: boolean[]): DivisionDe
 
 /**
  * Signed-up riders per division under any grouping, saved or not. Same rule as the backend's
- * effective_division: a chosen division counts only when it is above the rider's own.
+ * effective_division: a choice follows its vELO2 category, and counts only when it is above the
+ * rider's own division.
  */
 function signedUpByDivision(divisions: DivisionDef[], signedUp: SignedUpRiders[]): number[] {
     const counts = divisions.map(() => 0);
-    signedUp.forEach(({ category, chosenDivision, riders }) => {
+    signedUp.forEach(({ category, chosenCategory, riders }) => {
         const base = divisions.findIndex((d) => d.velo2Categories.includes(category));
         if (base < 0) return;
-        const chosen = divisions.findIndex((d) => d.name === chosenDivision);
+        const chosen = chosenCategory ? divisions.findIndex((d) => d.velo2Categories.includes(chosenCategory)) : -1;
         counts[chosen >= 0 && chosen < base ? chosen : base] += riders;
     });
     return counts;

@@ -23,6 +23,8 @@ from services.results.special_races import VELO2_CATEGORY_ORDER, velo2_category
 from services.special_divisions import (
     DivisionConfigError,
     SpecialDivisionContext,
+    chosen_categories,
+    division_for_category,
     division_names,
     division_options,
     divisions_confirmed,
@@ -88,7 +90,7 @@ def _race_summary(
     """Signups per division, how many sit in the wrong pen, and pen/division mismatches.
 
     Adds each signed-up rider to ``event_riders`` (zwiftId -> vELO2 category and chosen
-    division, "" without a choice), so the event total counts a rider once however many of
+    category, "" without a choice), so the event total counts a rider once however many of
     its races they signed up for.
     """
     by_division: Counter[str] = Counter()
@@ -137,7 +139,7 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
     races = event_races(db, event["id"])
     users = _users_by_zwift_id()
     choices = load_choices(db, event["id"])
-    ctx = SpecialDivisionContext(event, {zid: str(c.get("division")) for zid, c in choices.items()})
+    ctx = SpecialDivisionContext(event, chosen_categories(event, choices))
 
     category_counts: Counter[str] = Counter()
     without_velo2 = 0
@@ -157,13 +159,13 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
     for zid, doc in choices.items():
         user = users.get(zid) or {}
         base = base_division(user, event)
-        chosen = str(doc.get("division") or "")
+        chosen = division_for_category(event, ctx.choices.get(zid)) or ""
         choice_rows.append({
             "zwiftId": zid,
             "name": str(user.get("name") or zid),
             "baseDivision": base,
             "chosenDivision": chosen,
-            # A regroup can make a stored choice meaningless (now equal to or below the base).
+            # A merge can put the chosen division and the rider's own together.
             "valid": bool(chosen and chosen in division_options(event, base) and chosen != base),
             "setBy": doc.get("setBy"),
             "updatedAt": doc.get("updatedAt"),
@@ -184,7 +186,7 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
         # Distinct riders signed up for at least one race; not the sum of the races' counts.
         # By category and choice, not division, so the admin page can count an unsaved grouping.
         "signedUpRiders": [
-            {"category": cat, "chosenDivision": choice or None, "riders": n}
+            {"category": cat, "chosenCategory": choice or None, "riders": n}
             for (cat, choice), n in sorted(Counter(event_riders.values()).items())
         ],
         "races": race_rows,
@@ -275,7 +277,7 @@ def clear_special_choice(event_id: str, zwift_id: str):
     event, err = _velo2_event_or_404(event_id)
     if err:
         return err
-    save_choice(db, event_id, zwift_id, None)
+    save_choice(db, event, zwift_id, None)
     user_doc = db.collection("users").document(str(zwift_id)).get()
     summary = {"moved": [], "kept": [], "failed": []}
     if getattr(user_doc, "exists", False):
@@ -334,7 +336,7 @@ def choose_special_division(event_id: str):
         return jsonify({"message": f"Du kan vælge {', '.join(options)} (din vELO2-division er {base})."}), 400
 
     zid = user["zwiftId"]
-    save_choice(db, event_id, zid, None if (not wanted or wanted == base) else wanted)
+    save_choice(db, event, zid, None if (not wanted or wanted == base) else wanted)
     division = effective_division(user, event, wanted)
     try:
         summary = reroute_special_signups(zid, user, event_id)

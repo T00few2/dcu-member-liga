@@ -19,11 +19,14 @@ from services.special_divisions import (
     DivisionConfigError,
     SpecialDivisionContext,
     base_division,
+    chosen_categories,
     default_divisions,
     division_names,
     division_options,
     effective_division,
     event_divisions,
+    load_choice,
+    save_choice,
     validate_divisions,
 )
 
@@ -106,9 +109,49 @@ def test_choice_becomes_moot_after_regroup():
 
 
 def test_context_uses_each_riders_choice():
-    ctx = SpecialDivisionContext({"id": "e1"}, {"7": "A"})
+    ctx = SpecialDivisionContext({"id": "e1"}, {"7": "Diamond"})
     assert ctx.division_for(_rider("Ruby", zid="7")) == "A"
     assert ctx.division_for(_rider("Ruby", zid="8")) == "B"
+
+
+def _stored_choice(event: dict, division: str) -> tuple[MagicMock, dict]:
+    """A db holding one choice, written by save_choice under ``event``'s grouping."""
+    db = MagicMock()
+    ref = db.collection.return_value.document.return_value.collection.return_value.document.return_value
+    save_choice(db, event, "1", division)
+    stored = ref.set.call_args[0][0]
+    ref.get.return_value.to_dict.return_value = stored
+    return db, stored
+
+
+def test_choice_follows_its_category_when_letters_shift():
+    # Copper rider chose H (Silver). Merging Platinum + Gold makes Silver G and Bronze H.
+    db, stored = _stored_choice({"id": "e1"}, "H")
+    merged = _grouped(*[[c] for c in ORDER[:5]], ["Platinum", "Gold"], *[[c] for c in ORDER[7:]])
+
+    assert load_choice(db, {"id": "e1"}, "1") == "H"
+    assert load_choice(db, merged, "1") == "G"
+    ctx = SpecialDivisionContext(merged, chosen_categories(merged, {"1": stored}))
+    assert ctx.division_for(_rider("Copper")) == "G"
+
+
+def test_choice_survives_merging_and_splitting_again():
+    # Silver rider chose F (Platinum); it stays the top half after a merge is undone.
+    _db, stored = _stored_choice({"id": "e1"}, "F")
+    merged = _grouped(*[[c] for c in ORDER[:5]], ["Platinum", "Gold", "Silver"], ["Bronze"], ["Copper"])
+    for event, expected in ((merged, "F"), ({"id": "e1"}, "F")):
+        ctx = SpecialDivisionContext(event, chosen_categories(event, {"1": stored}))
+        assert ctx.division_for(_rider("Silver")) == expected
+
+
+def test_choice_of_a_merged_division_goes_to_its_nearest_part_when_split():
+    merged = _grouped(*[[c] for c in ORDER[:5]], ["Platinum", "Gold"], *[[c] for c in ORDER[7:]])
+    db, _stored = _stored_choice(merged, "F")
+    assert load_choice(db, {"id": "e1"}, "1") == "G"  # Gold
+
+
+def test_choice_stored_with_only_a_letter_still_counts():
+    assert chosen_categories({"id": "e1"}, {"1": {"division": "B"}, "2": {"division": "Z"}}) == {"1": "Ruby"}
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +172,7 @@ def choose_client(monkeypatch):
     monkeypatch.setattr(mod, "_auth_user", lambda: ("1", _rider("Sapphire", zid="1")))  # base D
     monkeypatch.setattr(mod, "load_event", lambda _db, _id: state["event"])
     monkeypatch.setattr(mod, "event_races", lambda _db, _id: state["races"])
-    monkeypatch.setattr(mod, "save_choice", lambda _db, eid, zid, div: state["saved"].append((eid, zid, div)))
+    monkeypatch.setattr(mod, "save_choice", lambda _db, ev, zid, div: state["saved"].append((ev["id"], zid, div)))
     monkeypatch.setattr(mod, "reroute_special_signups", lambda *a, **k: {"moved": [], "kept": [], "failed": []})
     monkeypatch.setattr(mod, "rider_division_info", lambda *a, **k: {})
     app = Flask(__name__)
@@ -220,8 +263,8 @@ def test_overview_counts_a_rider_in_two_races_once(monkeypatch):
     overview = mod._overview({"id": "e1"})
 
     assert overview["signedUpRiders"] == [
-        {"category": "Diamond", "chosenDivision": None, "riders": 2},
-        {"category": "Ruby", "chosenDivision": "A", "riders": 1},
+        {"category": "Diamond", "chosenCategory": None, "riders": 2},
+        {"category": "Ruby", "chosenCategory": "Diamond", "riders": 1},
     ]
     assert [r["signups"] for r in overview["races"]] == [2, 2]
     assert [r["signupsByDivision"] for r in overview["races"]] == [{"A": 2}, {"A": 2}]
