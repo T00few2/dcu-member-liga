@@ -201,6 +201,12 @@ body {
 .throbber { overflow: visible; }
 /* Quick loads finish before it fades in, so it does not flash. */
 .throbber-appear { animation: throbber-appear 0.2s 0.15s ease-out backwards; }
+/* Quips share one grid cell; the hidden longest one sets its size. */
+.throbber-quip { display: grid; min-width: 0; }
+.throbber-quip::before { content: attr(data-longest); visibility: hidden; }
+.throbber-quip::before, .throbber-quip > * { grid-area: 1 / 1; }
+.throbber-quip-out { opacity: 0; animation: throbber-quip-out 0.2s ease-in; }
+.throbber-quip-in { animation: throbber-quip-in 0.3s 0.15s ease-out backwards; }
 .throbber-wheel { animation: throbber-turn 0.9s linear infinite; }
 .throbber-crank { animation: throbber-turn 0.7s linear infinite; }
 .throbber-thigh { transform: rotate(-56.8deg); animation: throbber-thigh 0.7s linear infinite; }
@@ -213,6 +219,8 @@ body {
 .throbber-duck { transform-origin: 72px 102px; animation: throbber-duck 1.4s ease-in-out infinite alternate; }
 .throbber-sweat { animation: throbber-sweat 0.9s ease-in infinite; }
 @keyframes throbber-appear { from { opacity: 0; } }
+@keyframes throbber-quip-out { from { opacity: 1; } to { opacity: 0; transform: translateY(-0.6em); } }
+@keyframes throbber-quip-in { from { opacity: 0; transform: translateY(0.6em); } }
 @keyframes throbber-turn { to { transform: rotate(360deg); } }
 @keyframes throbber-bob { to { transform: translateY(1.5px); } }
 @keyframes throbber-nod { from { transform: rotate(-4deg); } to { transform: rotate(7deg); } }
@@ -258,5 +266,5 @@ body {
   100% { transform: rotate(60.5deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .throbber * { animation: none; }
+  .throbber *, .throbber-quip * { animation: none; }
 }
