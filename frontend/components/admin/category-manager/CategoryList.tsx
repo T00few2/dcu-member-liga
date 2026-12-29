@@ -1,6 +1,7 @@
 'use client';
 
 import type { RiderEntry, LigaCategory, FilterMode } from './types';
+import Throbber from '@/components/shared/Throbber';
 
 interface CategoryListProps {
   riders: RiderEntry[];
@@ -120,7 +121,7 @@ export default function CategoryList({
       </div>
 
       {ridersLoading ? (
-        <div className="p-8 text-center text-muted-foreground">Loading…</div>
+        <Throbber />
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">

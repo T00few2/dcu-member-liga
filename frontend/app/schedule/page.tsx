@@ -12,6 +12,7 @@ import {
     seasonClassLabel,
     type ScheduleBlock,
 } from '@/lib/seasonUi';
+import Throbber from '@/components/shared/Throbber';
 
 const DEFAULT_SETTINGS: LeagueSettings = {
     finishPoints: [],
@@ -275,7 +276,7 @@ export default function SchedulePage() {
     const isLoading = racesQuery.isLoading || settingsQuery.isLoading || stageRacesQuery.isLoading;
 
     if (isLoading) {
-        return <div className="p-8 text-center text-muted-foreground">Indlæser kalender...</div>;
+        return <Throbber label="Indlæser kalender…" />;
     }
 
     if (debugMode) {

@@ -9,6 +9,7 @@ import { explainDrFailureMetrics } from '@/lib/drFailureLabels';
 import { dualRecordingSourceCopy, isVoluntaryDualRecording } from '@/lib/drSource';
 import { dualSideLabel } from '@/lib/dualRecording/copy';
 import { DualRecordingProvider, useDualRecordingContext } from '@/lib/dr-context';
+import Throbber from '@/components/shared/Throbber';
 
 // ─── Public props (minimal — caller only needs to supply these) ───────────────
 
@@ -341,10 +342,7 @@ function DualRecordingModalContent({
                             <div className="border-t border-border pt-3">
                                 <h3 className="text-sm font-semibold text-foreground mb-2">Recording Streams</h3>
                                 {streamLoading ? (
-                                    <div className="text-xs text-muted-foreground inline-flex items-center gap-2">
-                                        <span className="inline-block w-3 h-3 border-2 border-current border-r-transparent rounded-full animate-spin" />
-                                        Loading stream comparison...
-                                    </div>
+                                    <Throbber label="Loading stream comparison…" size="sm" />
                                 ) : streamError ? (
                                     <div className="text-xs text-red-600">{streamError}</div>
                                 ) : streamResult ? (

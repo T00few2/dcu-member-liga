@@ -9,6 +9,7 @@ import {
 } from '@/hooks/queries';
 import { NoticeForm, NoticeList } from '../notices/NoticeEditor';
 import { SectionCard } from './shared';
+import Throbber from '@/components/shared/Throbber';
 
 const STATUS_LABEL: Record<string, string> = {
     registered: 'On Zwift',
@@ -72,7 +73,7 @@ function RaceRestrictionCard({ userId }: { userId: string }) {
 
     return (
         <SectionCard title="Race restriction">
-            {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+            {isLoading && <Throbber size="sm" />}
             {error && <p className="text-sm text-red-600">{error instanceof Error ? error.message : 'Could not load'}</p>}
             {data && (
                 <div className="space-y-3 text-sm">
@@ -157,7 +158,7 @@ function RiderNoticesCard({ zwiftId }: { zwiftId: string }) {
         <SectionCard title="Notices for this rider">
             <div className="space-y-3">
                 {isLoading ? (
-                    <p className="text-sm text-muted-foreground">Loading…</p>
+                    <Throbber size="sm" />
                 ) : (
                     <NoticeList notices={own} fixedZwiftId={zwiftId} />
                 )}

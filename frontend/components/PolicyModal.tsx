@@ -1,5 +1,6 @@
 import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { usePolicyDocQuery } from '@/hooks/queries/usePolicyDocQuery';
+import Throbber from '@/components/shared/Throbber';
 
 interface PolicyModalProps {
     isOpen: boolean;
@@ -32,7 +33,7 @@ export default function PolicyModal({
             <div className="bg-card w-full max-w-4xl max-h-[90vh] rounded-xl shadow-2xl flex flex-col border border-border relative z-10 animate-in fade-in zoom-in-95 duration-200">
                 <div className="p-4 sm:p-6 border-b border-border/50 bg-muted/30 flex justify-between items-center">
                     <h2 className="text-xl sm:text-2xl font-bold text-foreground truncate mr-4">
-                        {titleOverride || policy?.titleDa || 'Indlæser...'}
+                        {titleOverride || policy?.titleDa || '…'}
                     </h2>
                     <button
                         onClick={onClose}
@@ -45,9 +46,7 @@ export default function PolicyModal({
 
                 <div className="p-4 sm:p-6 overflow-y-auto w-full custom-scrollbar relative">
                     {loading ? (
-                        <div className="flex justify-center items-center py-12 text-muted-foreground min-h-[40vh]">
-                            Indlæser...
-                        </div>
+                        <Throbber className="min-h-[40vh]" />
                     ) : error ? (
                         <div className="bg-red-50 text-red-700 p-4 rounded-md mb-6 border border-red-200 min-h-[40vh]">
                             {error}

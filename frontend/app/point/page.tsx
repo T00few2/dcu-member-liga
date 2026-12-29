@@ -11,6 +11,7 @@ import {
     type SeasonPointTableKey,
 } from '@/lib/seasonPointsDefaults';
 import { tourEvents, tourGcCountingSentence } from '@/lib/seasonUi';
+import Throbber from '@/components/shared/Throbber';
 
 type Tab = 'race-day' | 'tour-gc' | 'season';
 
@@ -70,7 +71,7 @@ export default function PointPage() {
     }, [settings]);
 
     if (settingsQuery.isLoading) {
-        return <div className="p-8 text-center text-muted-foreground">Indlæser pointskalaer...</div>;
+        return <Throbber label="Indlæser pointskalaer…" />;
     }
 
     if (settingsQuery.isError) {

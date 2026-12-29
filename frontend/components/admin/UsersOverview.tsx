@@ -21,6 +21,7 @@ import type { Race } from '@/types/live';
 import UsersFilters from './users-overview/UsersFilters';
 import UsersTable from './users-overview/UsersTable';
 import type { UserRow, SortKey, SortDir } from './users-overview/types';
+import Throbber from '@/components/shared/Throbber';
 
 interface EmailSendSummary {
     requested: number;
@@ -347,7 +348,7 @@ export default function UsersOverview({ onUserSelect }: { onUserSelect?: (userId
     };
 
     if (loading) return (
-        <div className="flex items-center justify-center py-20 text-muted-foreground">Loading users…</div>
+        <Throbber label="Loading users…" />
     );
 
     // Only replace the whole view with a blocking error screen when we have
@@ -525,7 +526,7 @@ export default function UsersOverview({ onUserSelect }: { onUserSelect?: (userId
                             <div className="space-y-2">
                                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Next race</p>
                                 {racesQuery.isLoading ? (
-                                    <p className="text-sm text-muted-foreground">Loading races…</p>
+                                    <Throbber label="Loading races…" size="sm" />
                                 ) : !upcomingRaces[0] ? (
                                     <p className="text-sm text-muted-foreground">No upcoming race.</p>
                                 ) : (
@@ -536,7 +537,7 @@ export default function UsersOverview({ onUserSelect }: { onUserSelect?: (userId
                                             <div className="text-xs text-muted-foreground">{upcomingRaces[0].routeName}</div>
                                         )}
                                         {elevationQuery.isLoading && (
-                                            <div className="text-xs text-muted-foreground">Loading route profile…</div>
+                                            <Throbber label="Loading route profile…" size="sm" />
                                         )}
                                     </div>
                                 )}

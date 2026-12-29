@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { UserDetail, RaceEntry } from './types';
 import { fmtDate, fmtDateTime, fmtFinishTime, fmtDuration, SectionCard, Row, Badge, CATEGORY_STYLES, VERIFICATION_STYLES, cpLabel } from './shared';
+import Throbber from '@/components/shared/Throbber';
 
 // ── Race status flags ──────────────────────────────────────────────────────────
 
@@ -201,7 +202,7 @@ export default function UserVerificationHistory({
             {/* Race History */}
             <SectionCard title={`Race History${races.length > 0 ? ` (${races.length})` : ''}`}>
                 {loadingRaces ? (
-                    <div className="text-sm text-muted-foreground py-4 text-center">Loading races…</div>
+                    <Throbber label="Loading races…" size="sm" className="py-4 justify-center" />
                 ) : races.length === 0 ? (
                     <div className="text-sm text-muted-foreground py-4 text-center">No races found.</div>
                 ) : (

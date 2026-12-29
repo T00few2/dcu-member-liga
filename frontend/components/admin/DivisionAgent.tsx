@@ -8,6 +8,7 @@ import { PreviewBlock, type Preview } from '@/components/admin/category-manager/
 import UnansweredQuestions from '@/components/admin/UnansweredQuestions';
 import ReviewFilterPanel, { type ReviewFilter } from '@/components/admin/ReviewFilterPanel';
 import StrugglingRiders, { leagueLine, type LeagueSummary } from '@/components/admin/StrugglingRiders';
+import Throbber from '@/components/shared/Throbber';
 
 type Prediction = { velo: number | null; category: string | null; confidence?: string };
 
@@ -425,7 +426,7 @@ export default function DivisionAgent({ user }: { user: User | null }) {
       </div>
       {tab === 'unanswered' && <UnansweredQuestions user={user} />}
       {tab === 'struggling' && <StrugglingRiders user={user} />}
-      {(tab === 'pending' || tab === 'history') && isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {(tab === 'pending' || tab === 'history') && isLoading && <Throbber size="sm" />}
       {(tab === 'pending' || tab === 'history') && !isLoading && proposals.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {tab === 'pending' ? 'No proposals waiting.' : 'No decisions yet.'}

@@ -16,6 +16,7 @@ import {
     ClubKitsTab,
     ClubApiTab,
 } from './league-manager';
+import Throbber from '@/components/shared/Throbber';
 
 export type LeagueManagerTab = 'races' | 'season' | 'results' | 'settings' | 'kits' | 'clubapi' | 'testing' | 'rawdata' | 'planning';
 
@@ -95,7 +96,7 @@ export default function LeagueManager({ initialActiveTab = 'races', onTabChange 
         || settingsQuery.isLoading
         || routesQuery.isLoading
     ) {
-        return <div className="p-8 text-center">Loading...</div>;
+        return <Throbber />;
     }
 
     return (

@@ -56,6 +56,7 @@ import {
     tourStageRaces,
     velo2EventDivisionNames,
 } from '@/lib/seasonUi';
+import Throbber from '@/components/shared/Throbber';
 
 const DEFAULT_CATEGORY_RANK = [
     'Diamond', 'Ruby', 'Emerald', 'Sapphire', 'Amethyst', 'Platinum', 'Gold', 'Silver', 'Bronze', 'Copper',
@@ -733,7 +734,7 @@ export default function ResultsPage() {
     const isLoading = authLoading || racesQuery.isLoading || settingsQuery.isLoading || liveStandingsDoc.loading;
 
     if (isLoading) {
-        return <div className="p-8 text-center text-muted-foreground">Indlæser resultater...</div>;
+        return <Throbber label="Indlæser resultater…" />;
     }
 
     if (!isRegistered) return null;
@@ -872,7 +873,7 @@ export default function ResultsPage() {
                 <p className="mb-6 text-sm text-destructive">Kvindestilling kunne ikke hentes.</p>
             )}
             {womenLoading ? (
-                <p className="text-muted-foreground">Indlæser kvindestilling...</p>
+                <Throbber label="Indlæser kvindestilling…" size="sm" />
             ) : (
             <>
             <div className="flex gap-4 mb-8 border-b border-border overflow-x-auto">

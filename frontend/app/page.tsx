@@ -8,6 +8,7 @@ import type { Race } from '@/types/live';
 import LandingPage from '@/components/home/LandingPage';
 import Dashboard from '@/components/home/Dashboard';
 import { fromTimestamp } from '@/lib/formatDate';
+import Throbber from '@/components/shared/Throbber';
 
 
 export default function Home() {
@@ -62,10 +63,7 @@ export default function Home() {
     if (loading && user) {
         return (
             <div className="min-h-screen flex items-center justify-center">
-                <div className="animate-pulse flex flex-col items-center gap-4">
-                    <div className="w-12 h-12 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
-                    <p className="text-muted-foreground text-sm font-medium">Indlæser...</p>
-                </div>
+                <Throbber />
             </div>
         );
     }

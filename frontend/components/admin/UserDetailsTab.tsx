@@ -8,6 +8,7 @@ import UserProfile from './user-details/UserProfile';
 import UserCategoryHistory from './user-details/UserCategoryHistory';
 import UserVerificationHistory from './user-details/UserVerificationHistory';
 import UserNoticesAndRestriction from './user-details/UserNoticesAndRestriction';
+import Throbber from '@/components/shared/Throbber';
 
 // ── Main component ─────────────────────────────────────────────────────────────
 
@@ -121,7 +122,7 @@ export default function UserDetailsTab({ initialUserId, onUserSelect }: UserDeta
 
             {/* Loading */}
             {loadingDetail && (
-                <div className="text-center py-16 text-muted-foreground">Loading user details…</div>
+                <Throbber label="Loading user details…" />
             )}
 
             {/* Error */}

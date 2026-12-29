@@ -7,6 +7,7 @@ import MarkdownRenderer from '@/components/MarkdownRenderer';
 import { API_URL } from '@/lib/api';
 import { usePoliciesMetaQuery, usePoliciesVersionsQuery } from '@/hooks/queries/usePoliciesQuery';
 import type { PolicyVersion } from '@/hooks/queries/usePoliciesQuery';
+import Throbber from '@/components/shared/Throbber';
 
 export default function PolicyManager({ user }: { user: User }) {
   const queryClient = useQueryClient();
@@ -318,7 +319,7 @@ export default function PolicyManager({ user }: { user: User }) {
         <div className="bg-card p-6 rounded-lg shadow border border-border">
           <h2 className="text-lg font-semibold mb-4 text-card-foreground">Versions</h2>
           {loading ? (
-            <div className="text-muted-foreground">Loading...</div>
+            <Throbber size="sm" />
           ) : versions.length === 0 ? (
             <div className="text-muted-foreground text-sm">No versions yet.</div>
           ) : (

@@ -18,6 +18,7 @@ import type { ProfileDrVerification } from '@/hooks/queries/useProfileDrVerifica
 import FitUploadControl from '@/components/dual-record/FitUploadControl';
 import { DUAL_EXPERIMENTAL_DA } from '@/lib/dualRecording/copy';
 import { useQuery } from '@tanstack/react-query';
+import Throbber from '@/components/shared/Throbber';
 
 interface VerificationRequest {
     requestId: string;
@@ -418,7 +419,7 @@ export default function VerificationStatus({
                     ))}
 
                     {drLoading ? (
-                        <div className="p-8 text-center text-muted-foreground">Indlæser...</div>
+                        <Throbber />
                     ) : !hasDrVerifications ? (
                         <div className="p-8 text-center bg-gray-50 dark:bg-gray-900 rounded-lg border border-border">
                             <h3 className="text-xl font-bold mb-2">Ingen dual recording verifikationer endnu</h3>
@@ -443,7 +444,7 @@ export default function VerificationStatus({
                         </p>
                     </div>
                     {drLoading ? (
-                        <div className="p-8 text-center text-muted-foreground">Indlæser...</div>
+                        <Throbber />
                     ) : !hasSwVerifications ? (
                         <div className="p-8 text-center bg-gray-50 dark:bg-gray-900 rounded-lg border border-border">
                             <h3 className="text-xl font-bold mb-2">Ingen Sticky Watts-data</h3>
@@ -481,7 +482,7 @@ export default function VerificationStatus({
                         </p>
                     </div>
                     {drLoading ? (
-                        <div className="p-8 text-center text-muted-foreground">Indlæser...</div>
+                        <Throbber />
                     ) : !hasGwVerifications ? (
                         <div className="p-8 text-center bg-gray-50 dark:bg-gray-900 rounded-lg border border-border">
                             <h3 className="text-xl font-bold mb-2">Ingen Ghost Watts-data</h3>

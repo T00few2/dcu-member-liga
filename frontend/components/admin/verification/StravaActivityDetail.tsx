@@ -3,6 +3,7 @@
 import { ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Brush } from 'recharts';
 import ChartTooltip from './ChartTooltip';
 import type { StravaActivity, StravaStream } from '@/hooks/useRiderVerification';
+import Throbber from '@/components/shared/Throbber';
 
 interface StravaActivityDetailProps {
     activity: StravaActivity;
@@ -31,9 +32,7 @@ export default function StravaActivityDetail({ activity, streams, loading, onClo
             </div>
 
             {loading ? (
-                <div className="h-[300px] flex items-center justify-center text-muted-foreground">
-                    Loading stream data...
-                </div>
+                <Throbber label="Loading stream data…" className="h-[300px]" />
             ) : streams.length > 0 ? (
                 <div className="h-[300px] w-full">
                     <ResponsiveContainer width="100%" height="100%">

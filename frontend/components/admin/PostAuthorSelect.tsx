@@ -10,6 +10,7 @@ import {
     participantAuthorValue,
     type PostAuthorValue,
 } from '@/lib/postAuthorOptions';
+import Throbber from '@/components/shared/Throbber';
 
 interface PostAuthorSelectProps {
     poster: PostAuthorValue;
@@ -111,7 +112,7 @@ export default function PostAuthorSelect({ poster, value, onChange }: PostAuthor
                             </li>
                         )}
                         {participantsQuery.isLoading && (
-                            <li className="px-3 py-2 text-sm text-muted-foreground">Indlæser deltagere...</li>
+                            <li className="px-3 py-2"><Throbber label="Indlæser deltagere…" size="sm" /></li>
                         )}
                         {!participantsQuery.isLoading && filtered.map(p => {
                             const selected = value.authorZwiftId === p.zwiftId;

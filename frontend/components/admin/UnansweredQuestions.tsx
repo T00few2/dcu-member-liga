@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { User } from 'firebase/auth';
 import { API_URL } from '@/lib/api';
+import Throbber from '@/components/shared/Throbber';
 
 export interface UnansweredQuestion {
   id: string;
@@ -120,7 +121,7 @@ export default function UnansweredQuestions({ user }: { user: User | null }) {
         ))}
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {isLoading && <Throbber size="sm" />}
       {!isLoading && items.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {view === 'open' ? 'No unanswered questions.' : 'Nothing solved yet.'}
