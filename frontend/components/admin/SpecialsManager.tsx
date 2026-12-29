@@ -101,6 +101,17 @@ function signedUpByDivision(divisions: DivisionDef[], signedUp: SignedUpRiders[]
     return counts;
 }
 
+const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
+
+function Loading() {
+    return (
+        <div role="status" className="flex items-center justify-center gap-3 p-12 text-muted-foreground">
+            <span className="w-8 h-8 border-4 border-primary/30 border-t-primary rounded-full animate-spin" />
+            Indlæser…
+        </div>
+    );
+}
+
 const HOURS_BEFORE_START_WARNING = 24;
 
 export default function SpecialsManager() {
@@ -147,6 +158,8 @@ export default function SpecialsManager() {
                 return;
             }
             applyOverview(data as Overview);
+        } catch {
+            setMessage('Kunne ikke hente eventet');
         } finally {
             setBusy(false);
         }
@@ -246,7 +259,7 @@ export default function SpecialsManager() {
         }
     };
 
-    if (events === null) return <div className="p-6 text-muted-foreground">Indlæser…</div>;
+    if (events === null) return <Loading />;
     if (events.length === 0) {
         return (
             <div className="bg-card border border-border rounded-lg p-6 text-muted-foreground">
@@ -263,7 +276,10 @@ export default function SpecialsManager() {
                     <label className="block text-sm font-medium mb-1">Special-event</label>
                     <select
                         value={eventId}
-                        onChange={(e) => setEventId(e.target.value)}
+                        onChange={(e) => {
+                            setOverview(null);
+                            setEventId(e.target.value);
+                        }}
                         className="p-2 border border-input rounded bg-background min-w-[16rem]"
                     >
                         {events.map((e) => (
@@ -281,6 +297,8 @@ export default function SpecialsManager() {
             {message && (
                 <div className="rounded border border-border bg-muted/40 px-4 py-3 text-sm">{message}</div>
             )}
+
+            {!overview && busy && <Loading />}
 
             {overview && (
                 <>
@@ -348,6 +366,19 @@ export default function SpecialsManager() {
                                     });
                                 })}
                             </tbody>
+                            <tfoot>
+                                <tr className="font-semibold">
+                                    <th scope="row" className="py-2 text-left">I alt</th>
+                                    <td className="py-2 text-right tabular-nums">
+                                        {sum(order.map((cat) => overview.riderCountsByCategory[cat] ?? 0))}
+                                    </td>
+                                    <td />
+                                    <td className="border-l border-border" />
+                                    <td className="py-2 text-right tabular-nums">
+                                        {signedUpCounts ? sum(signedUpCounts) : '–'}
+                                    </td>
+                                </tr>
+                            </tfoot>
                         </table>
                         {proposed.length < VELO2_DIVISION_NAMES.length && (
                             <p className="text-sm text-muted-foreground">
