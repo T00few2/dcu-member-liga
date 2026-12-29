@@ -19,6 +19,12 @@ interface DivisionDef {
     velo2Categories: string[];
 }
 
+interface SignedUpRiders {
+    category: string;
+    chosenDivision: string | null;
+    riders: number;
+}
+
 interface RaceSummary {
     id: string;
     name: string;
@@ -56,7 +62,7 @@ interface Overview {
     riderCountsByCategory: Record<string, number>;
     ridersWithoutVelo2: number;
     /** Distinct riders signed up for at least one race; a rider in two races counts once. */
-    signedUpRidersByDivision?: Record<string, number>;
+    signedUpRiders?: SignedUpRiders[];
     races: RaceSummary[];
     choices: ChoiceRow[];
 }
@@ -77,6 +83,21 @@ function divisionsFromMergeFlags(order: string[], merged: boolean[]): DivisionDe
         }
     });
     return out;
+}
+
+/**
+ * Signed-up riders per division under any grouping, saved or not. Same rule as the backend's
+ * effective_division: a chosen division counts only when it is above the rider's own.
+ */
+function signedUpByDivision(divisions: DivisionDef[], signedUp: SignedUpRiders[]): number[] {
+    const counts = divisions.map(() => 0);
+    signedUp.forEach(({ category, chosenDivision, riders }) => {
+        const base = divisions.findIndex((d) => d.velo2Categories.includes(category));
+        if (base < 0) return;
+        const chosen = divisions.findIndex((d) => d.name === chosenDivision);
+        counts[chosen >= 0 && chosen < base ? chosen : base] += riders;
+    });
+    return counts;
 }
 
 const HOURS_BEFORE_START_WARNING = 24;
@@ -137,6 +158,7 @@ export default function SpecialsManager() {
 
     const order = overview?.categoryOrder ?? [];
     const proposed = useMemo(() => divisionsFromMergeFlags(order, merged), [order, merged]);
+    const signedUpCounts = overview?.signedUpRiders ? signedUpByDivision(proposed, overview.signedUpRiders) : null;
     const savedKey = JSON.stringify(overview?.event.divisions.map((d) => d.velo2Categories) ?? []);
     const proposedKey = JSON.stringify(proposed.map((d) => d.velo2Categories));
     const groupingChanged = !!overview && savedKey !== proposedKey;
@@ -267,8 +289,8 @@ export default function SpecialsManager() {
                             <p className="text-sm text-muted-foreground mt-1">
                                 Hver vELO2-kategori er sin egen division, A til J. Slå en kategori sammen med den over for
                                 at samle små felter. Navnene følger rækkefølgen, så de nederste Zwift-starter bliver tomme:
-                                slås I og J sammen, hedder den nye division I, og start J står tom. Antal er registrerede
-                                ryttere med vELO2 nu{overview.ridersWithoutVelo2 > 0
+                                slås I og J sammen, hedder den nye division I, og start J står tom. Registrerede er alle
+                                registrerede ryttere med vELO2 nu, også dem der ikke er tilmeldt{overview.ridersWithoutVelo2 > 0
                                     ? ` (${overview.ridersWithoutVelo2} uden vELO2 kan ikke tilmelde sig)` : ''}.
                                 Tilmeldte er ryttere tilmeldt mindst ét løb; hver rytter tælles én gang.
                             </p>
@@ -278,7 +300,7 @@ export default function SpecialsManager() {
                             <thead>
                                 <tr className="text-left text-muted-foreground border-b border-border">
                                     <th className="py-2">vELO2-kategori</th>
-                                    <th className="py-2 text-right">Ryttere</th>
+                                    <th className="py-2 text-right">Registrerede</th>
                                     <th className="py-2 pl-6">Slå sammen med ovenstående</th>
                                     <th className="py-2 pl-6">Division</th>
                                     <th className="py-2 pl-6 text-right">Tilmeldte</th>
@@ -289,10 +311,6 @@ export default function SpecialsManager() {
                                     const letter = VELO2_DIVISION_NAMES[d];
                                     const span = div.velo2Categories.length;
                                     const riders = div.velo2Categories.reduce((s, c) => s + (overview.riderCountsByCategory[c] ?? 0), 0);
-                                    const signedUp = !groupingChanged
-                                        && overview.signedUpRidersByDivision
-                                        ? overview.signedUpRidersByDivision[letter] ?? 0
-                                        : null;
                                     return div.velo2Categories.map((cat, k) => {
                                         const i = order.indexOf(cat);
                                         const lastInGroup = k === span - 1;
@@ -316,11 +334,11 @@ export default function SpecialsManager() {
                                                         <td rowSpan={span} className="py-2 pl-6 align-middle border-l border-border">
                                                             <span className="font-semibold">{letter}</span>
                                                             {span > 1 && (
-                                                                <span className="ml-2 text-muted-foreground tabular-nums">{riders} ryttere</span>
+                                                                <span className="ml-2 text-muted-foreground tabular-nums">{riders} registrerede</span>
                                                             )}
                                                         </td>
                                                         <td rowSpan={span} className="py-2 text-right align-middle tabular-nums">
-                                                            {signedUp ?? '–'}
+                                                            {signedUpCounts?.[d] ?? '–'}
                                                         </td>
                                                     </>
                                                 )}

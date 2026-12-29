@@ -211,7 +211,7 @@ def test_overview_counts_a_rider_in_two_races_once(monkeypatch):
         **{"collection.return_value.stream.return_value": signups[race_id]})
     monkeypatch.setattr(mod, "db", db)
     monkeypatch.setattr(mod, "event_races", lambda _db, _id: [{"id": "r1"}, {"id": "r2"}])
-    monkeypatch.setattr(mod, "load_choices", lambda _db, _id: {})
+    monkeypatch.setattr(mod, "load_choices", lambda _db, _id: {"2": {"division": "A"}})
     monkeypatch.setattr(mod, "_users_by_zwift_id", lambda: {
         "1": _rider("Diamond", "1"), "2": _rider("Ruby", "2"),
         "3": _rider("Diamond", "3"), "4": _rider("Ruby", "4"),
@@ -219,6 +219,9 @@ def test_overview_counts_a_rider_in_two_races_once(monkeypatch):
 
     overview = mod._overview({"id": "e1"})
 
-    assert overview["signedUpRidersByDivision"] == {"A": 2, "B": 1}
+    assert overview["signedUpRiders"] == [
+        {"category": "Diamond", "chosenDivision": None, "riders": 2},
+        {"category": "Ruby", "chosenDivision": "A", "riders": 1},
+    ]
     assert [r["signups"] for r in overview["races"]] == [2, 2]
-    assert [r["signupsByDivision"] for r in overview["races"]] == [{"A": 1, "B": 1}, {"A": 2}]
+    assert [r["signupsByDivision"] for r in overview["races"]] == [{"A": 2}, {"A": 2}]
