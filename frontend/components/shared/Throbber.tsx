@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 export const QUIPS = [
     'Pumper dækkene…',
@@ -21,17 +21,18 @@ export const QUIPS = [
     'Trækker maven ind til vejningen…',
 ];
 
-const QUIP_MS = 2800;
+const QUIP_MS = 3500;
+const LONGEST = QUIPS.reduce((a, b) => (b.length > a.length ? b : a));
 
 // One shared clock, so several throbbers on a page tell the same joke. It starts at a random quip.
-let index = Math.floor(Math.random() * QUIPS.length);
+let turn = QUIPS.length + Math.floor(Math.random() * QUIPS.length);
 let timer: ReturnType<typeof setInterval> | undefined;
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
     listeners.add(listener);
     timer ??= setInterval(() => {
-        index = (index + 1) % QUIPS.length;
+        turn += 1;
         listeners.forEach((notify) => notify());
     }, QUIP_MS);
     return () => {
@@ -43,8 +44,22 @@ function subscribe(listener: () => void) {
     };
 }
 
-// The server cannot know the client's random quip, so it renders none (avoids a hydration mismatch).
-const useQuip = () => useSyncExternalStore(subscribe, () => QUIPS[index], () => '\u00a0');
+const quipAt = (at: number) => QUIPS[at % QUIPS.length];
+
+/** The current quip, rolling up into the place of the previous one. */
+function Quip() {
+    // The server cannot know the client's random quip, so it renders none (avoids a hydration mismatch).
+    const now = useSyncExternalStore(subscribe, () => turn, () => null);
+    const [first] = useState(() => turn);
+    const rolling = now !== null && now !== first;
+    return (
+        // The longest quip holds the space, so nothing around the text moves when it changes.
+        <span aria-hidden="true" className="throbber-quip" data-longest={LONGEST}>
+            {rolling && <span key={now - 1} className="throbber-quip-out">{quipAt(now - 1)}</span>}
+            {now !== null && <span key={now} className={rolling ? 'throbber-quip-in' : undefined}>{quipAt(now)}</span>}
+        </span>
+    );
+}
 
 const SPOKES = 'M-17 0H17M0-17V17M-12-12L12 12M12-12L-12 12';
 
@@ -151,7 +166,6 @@ interface ThrobberProps {
 }
 
 export default function Throbber({ label = 'Indlæser…', size = 'lg', className = '' }: ThrobberProps) {
-    const quip = useQuip();
     return (
         <div
             role="status"
@@ -159,7 +173,7 @@ export default function Throbber({ label = 'Indlæser…', size = 'lg', classNam
         >
             <Viking className={size === 'sm' ? 'h-10 w-auto shrink-0' : 'h-28 w-auto shrink-0'} />
             <span className="sr-only">{label}</span>
-            <span aria-hidden="true">{quip}</span>
+            <Quip />
         </div>
     );
 }
