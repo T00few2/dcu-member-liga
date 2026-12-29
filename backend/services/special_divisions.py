@@ -17,7 +17,9 @@ gives a division I = Bronze + Copper, and pen J stays empty.
 A rider's *base* division follows their vELO2 category. A rider may choose a
 higher division than their base for the whole event; that choice is stored at
 ``stageRaces/{eventId}/riderDivisions/{zwiftId}`` and locks when the event's
-first race starts. ``divisionsConfirmed`` says whether the grouping is final:
+first race starts. The choice is kept as a vELO2 category (the lowest one in the
+chosen division), because letters move when divisions are merged or split; the
+letter is worked out from the current grouping. ``divisionsConfirmed`` says whether the grouping is final:
 until then race cards show the division as "TBD".
 """
 from __future__ import annotations
@@ -159,6 +161,26 @@ def effective_division(
     return base
 
 
+def chosen_category(event: dict[str, Any] | None, choice: dict[str, Any] | None) -> str | None:
+    """The vELO2 category a stored choice stands for.
+
+    Choices without ``velo2Category`` only have the division letter; it is read against the
+    current grouping.
+    """
+    stored = _canonical_category((choice or {}).get("velo2Category"))
+    if stored:
+        return stored
+    return lowest_category(event, (choice or {}).get("division"))
+
+
+def lowest_category(event: dict[str, Any] | None, division: Any) -> str | None:
+    """The lowest vELO2 category in a division, or None when there is no such division."""
+    for div in event_divisions(event):
+        if div["name"] == division:
+            return div["velo2Categories"][-1]
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Firestore helpers
 # ---------------------------------------------------------------------------
@@ -180,7 +202,9 @@ def _choices_col(db, event_id: str):
     return db.collection("stageRaces").document(str(event_id)).collection(CHOICES_SUBCOLLECTION)
 
 
-def load_choice(db, event_id: str, zwift_id: str) -> str | None:
+def load_choice(db, event: dict[str, Any], zwift_id: str) -> str | None:
+    """The rider's chosen division under the event's current grouping."""
+    event_id = event.get("id")
     if not db or not event_id or not zwift_id:
         return None
     try:
@@ -190,7 +214,7 @@ def load_choice(db, event_id: str, zwift_id: str) -> str | None:
         return None
     if not getattr(doc, "exists", False):
         return None
-    return str((doc.to_dict() or {}).get("division") or "") or None
+    return division_for_category(event, chosen_category(event, doc.to_dict()))
 
 
 def load_choices(db, event_id: str) -> dict[str, dict[str, Any]]:
@@ -210,13 +234,14 @@ def load_choices(db, event_id: str) -> dict[str, dict[str, Any]]:
     return out
 
 
-def save_choice(db, event_id: str, zwift_id: str, division: str | None, *, by: str = "rider") -> None:
-    ref = _choices_col(db, event_id).document(str(zwift_id))
+def save_choice(db, event: dict[str, Any], zwift_id: str, division: str | None, *, by: str = "rider") -> None:
+    ref = _choices_col(db, event["id"]).document(str(zwift_id))
     if not division:
         ref.delete()
         return
     ref.set({
-        "division": division,
+        "velo2Category": lowest_category(event, division),
+        "division": division,  # the letter when chosen; stale after a regroup
         "zwiftId": str(zwift_id),
         "setBy": by,
         "updatedAt": datetime.now(timezone.utc).isoformat(),
@@ -244,8 +269,14 @@ def event_locked(races: Iterable[dict[str, Any]], now: datetime | None = None) -
     return any(is_race_past(r, now) for r in races)
 
 
+def chosen_categories(event: dict[str, Any] | None, choices: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """zwiftId -> chosen vELO2 category, from ``load_choices``."""
+    found = {zid: chosen_category(event, doc) for zid, doc in choices.items()}
+    return {zid: cat for zid, cat in found.items() if cat}
+
+
 class SpecialDivisionContext:
-    """Event + rider choices for one vELO2 special event, loaded once per batch."""
+    """Event + rider choices (zwiftId -> chosen vELO2 category), loaded once per batch."""
 
     def __init__(self, event: dict[str, Any] | None, choices: dict[str, str] | None = None):
         self.event = event
@@ -257,12 +288,12 @@ class SpecialDivisionContext:
         event = load_event(db, event_id) if event_id else None
         choices: dict[str, str] = {}
         if with_choices and event:
-            choices = {zid: str(doc.get("division")) for zid, doc in load_choices(db, event_id).items()}
+            choices = chosen_categories(event, load_choices(db, event_id))
         return cls(event, choices)
 
     def division_for(self, user: dict[str, Any] | None) -> str | None:
         zid = str((user or {}).get("zwiftId") or "").strip()
-        return effective_division(user, self.event, self.choices.get(zid))
+        return effective_division(user, self.event, division_for_category(self.event, self.choices.get(zid)))
 
 
 def open_velo2_special_events(db) -> list[dict[str, Any]]:
@@ -292,7 +323,7 @@ def rider_division_info(
     """What a rider sees for one event: base and current division, options and lock state."""
     zid = str((user or {}).get("zwiftId") or "").strip()
     base = base_division(user, event)
-    choice = load_choice(db, event["id"], zid) if zid else None
+    choice = load_choice(db, event, zid) if zid else None
     races = races if races is not None else event_races(db, event["id"])
     return {
         "eventId": event["id"],

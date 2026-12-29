@@ -59,7 +59,7 @@
     },
     "stageRaces": {
       "type": "array",
-      "description": "Season events (tours / monuments / classics) and special events. Stages are races linked via stageRaceId. vELO2 special events have a subcollection riderDivisions/{zwiftId}: {division, zwiftId, setBy: rider|admin, updatedAt} — a rider's chosen higher division for the whole event, locked once its first race starts; backend only.",
+      "description": "Season events (tours / monuments / classics) and special events. Stages are races linked via stageRaceId. vELO2 special events have a subcollection riderDivisions/{zwiftId}: {velo2Category, division, zwiftId, setBy: rider|admin, updatedAt} — a rider's chosen higher division for the whole event. velo2Category (the lowest in the chosen division) decides; division is only the letter when chosen, since letters move when divisions are regrouped. Locked once its first race starts; backend only.",
       "items": {
         "$ref": "#/$defs/stageRaceDoc"
       }

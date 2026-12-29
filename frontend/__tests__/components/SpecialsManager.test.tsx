@@ -20,10 +20,11 @@ const overview = {
     riderCountsByCategory: Object.fromEntries(ORDER.map((c) => [c, 10])),
     ridersWithoutVelo2: 0,
     signedUpRiders: [
-        { category: 'Platinum', chosenDivision: null, riders: 4 },
-        { category: 'Gold', chosenDivision: null, riders: 3 },
-        { category: 'Silver', chosenDivision: null, riders: 2 },
-        { category: 'Silver', chosenDivision: 'F', riders: 1 },
+        { category: 'Platinum', chosenCategory: null, riders: 4 },
+        { category: 'Gold', chosenCategory: null, riders: 3 },
+        { category: 'Silver', chosenCategory: null, riders: 2 },
+        { category: 'Silver', chosenCategory: 'Platinum', riders: 1 },
+        { category: 'Copper', chosenCategory: 'Silver', riders: 1 },
     ],
     races: [],
     choices: [],
@@ -43,12 +44,12 @@ it('regroups the signed-up counts while a merge is still unsaved', async () => {
 
     const gold = await screen.findByLabelText('Slå Gold sammen med Platinum');
     await waitFor(() => expect(gold).toBeEnabled());
-    expect(['Platinum', 'Gold', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['5', '3', '2', '0']);
+    expect(['Platinum', 'Gold', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['5', '3', '3', '0']);
 
     fireEvent.click(gold);
-    expect(['Platinum', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['8', '2', '0']);
+    expect(['Platinum', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['8', '3', '0']);
     expect(screen.getByText('20 registrerede')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Fortryd'));
-    expect(['Platinum', 'Gold', 'Silver'].map(signedUpIn)).toEqual(['5', '3', '2']);
+    expect(['Platinum', 'Gold', 'Silver'].map(signedUpIn)).toEqual(['5', '3', '3']);
 });
