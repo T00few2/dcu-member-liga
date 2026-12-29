@@ -72,7 +72,9 @@ def _users_by_zwift_id() -> dict[str, dict[str, Any]]:
     for doc in db.collection("users").stream():
         data = doc.to_dict() or {}
         zid = str(data.get("zwiftId") or doc.id).strip()
-        if zid:
+        # A leftover login doc (id = auth uid) can carry the same zwiftId without any vELO2 data;
+        # the rider's own doc is the one keyed by the zwiftId.
+        if zid and (zid not in out or doc.id == zid):
             out[zid] = {**data, "zwiftId": zid}
     return out
 
@@ -81,12 +83,13 @@ def _race_summary(
     race: dict[str, Any],
     ctx: SpecialDivisionContext,
     users: dict[str, dict[str, Any]],
-    event_riders: dict[str, str],
+    event_riders: dict[str, tuple[str, str]],
 ) -> dict[str, Any]:
     """Signups per division, how many sit in the wrong pen, and pen/division mismatches.
 
-    Adds each signed-up rider's division to ``event_riders`` (zwiftId -> division), so the
-    event total counts a rider once however many of its races they signed up for.
+    Adds each signed-up rider to ``event_riders`` (zwiftId -> vELO2 category and chosen
+    division, "" without a choice), so the event total counts a rider once however many of
+    its races they signed up for.
     """
     by_division: Counter[str] = Counter()
     stale = 0
@@ -105,7 +108,7 @@ def _race_summary(
             no_velo2 += 1
             continue
         by_division[current] += 1
-        event_riders[zid] = current
+        event_riders[zid] = (str(velo2_category(user)).title(), ctx.choices.get(zid) or "")
         if str(data.get("ligaCategory") or "") != current or data.get("divisionRating") != "velo2":
             stale += 1
             if str(data.get("status") or "") == SIGNUP_REGISTERED:
@@ -147,7 +150,7 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
         else:
             without_velo2 += 1
 
-    event_riders: dict[str, str] = {}
+    event_riders: dict[str, tuple[str, str]] = {}
     race_rows = [_race_summary(r, ctx, users, event_riders) for r in races]
 
     choice_rows = []
@@ -179,7 +182,11 @@ def _overview(event: dict[str, Any]) -> dict[str, Any]:
         "riderCountsByCategory": {c: category_counts.get(c, 0) for c in VELO2_CATEGORY_ORDER},
         "ridersWithoutVelo2": without_velo2,
         # Distinct riders signed up for at least one race; not the sum of the races' counts.
-        "signedUpRidersByDivision": dict(Counter(event_riders.values())),
+        # By category and choice, not division, so the admin page can count an unsaved grouping.
+        "signedUpRiders": [
+            {"category": cat, "chosenDivision": choice or None, "riders": n}
+            for (cat, choice), n in sorted(Counter(event_riders.values()).items())
+        ],
         "races": race_rows,
         "choices": choice_rows,
     }
