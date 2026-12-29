@@ -42,13 +42,18 @@ it('regroups the signed-up counts while a merge is still unsaved', async () => {
     })));
     render(<QueryClientProvider client={new QueryClient()}><SpecialsManager /></QueryClientProvider>);
 
+    expect(screen.getByRole('status')).toHaveTextContent('Indlæser…');
     const gold = await screen.findByLabelText('Slå Gold sammen med Platinum');
     await waitFor(() => expect(gold).toBeEnabled());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    const totals = () => screen.getByRole('row', { name: /^I alt/ }).textContent;
+    expect(totals()).toBe('I alt10011');
     expect(['Platinum', 'Gold', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['5', '3', '3', '0']);
 
     fireEvent.click(gold);
     expect(['Platinum', 'Silver', 'Bronze'].map(signedUpIn)).toEqual(['8', '3', '0']);
     expect(screen.getByText('20 registrerede')).toBeInTheDocument();
+    expect(totals()).toBe('I alt10011');
 
     fireEvent.click(screen.getByText('Fortryd'));
     expect(['Platinum', 'Gold', 'Silver'].map(signedUpIn)).toEqual(['5', '3', '3']);
