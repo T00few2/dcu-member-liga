@@ -1,0 +1,50 @@
+name: Zwift Profile Refresh
+
+# Re-reads the Zwift profile (picture, weight, FTP, racing score, power curve) of every
+# rider with a Zwift connection. Profiles normally refresh by themselves; run this by hand
+# after adding a new profile field.
+on:
+  workflow_dispatch:
+    inputs:
+      cursor:
+        description: 'Resume after this cursor (printed when a run stops early)'
+        required: false
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: zwift-profile-refresh
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Refresh all Zwift profiles
+        env:
+          SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
+          CURSOR: ${{ inputs.cursor }}
+          URL: https://us-central1-dcu-member-liga-479507.cloudfunctions.net/dcu_api/admin/refresh-zwift-profile
+        run: |
+          updated=0; skipped=0; errors=0
+          stop() { echo "::error::$1. Resume with cursor: ${CURSOR:-(start)}"; exit 1; }
+
+          while true; do
+            body=$(jq -n --arg cursor "$CURSOR" '{chunkSize: 25, maxSeconds: 45} + (if $cursor == "" then {} else {cursor: $cursor} end)')
+            status=$(curl -s -m 180 -o /tmp/body.json -w "%{http_code}" -X POST \
+              -H "X-Scheduler-Token: $SCHEDULER_SECRET" -H "Content-Type: application/json" \
+              --data "$body" "$URL") || stop "Request failed"
+            [ "$status" = "200" ] || stop "HTTP $status"
+
+            read -r u s e processed done < <(jq -r '[.updated, .skipped, .errors, .processed, .done] | map(tostring) | join(" ")' /tmp/body.json)
+            next=$(jq -r '.nextCursor // ""' /tmp/body.json)
+            updated=$((updated + u)); skipped=$((skipped + s)); errors=$((errors + e))
+            echo "updated=$updated skipped=$skipped errors=$errors"
+
+            [ "$done" = "true" ] && break
+            [ $((e * 2)) -le "$processed" ] || stop "Most riders in this batch failed"
+            [ -n "$next" ] && [ "$next" != "$CURSOR" ] || stop "No progress"
+            CURSOR=$next
+          done
+          echo "Done: updated=$updated skipped=$skipped errors=$errors" | tee -a "$GITHUB_STEP_SUMMARY"
