@@ -18,7 +18,7 @@ export default function robots(): MetadataRoute.Robots {
           "/datapolitik",
           "/offentliggoerelse",
         ],
-        disallow: ["/admin", "/live", "/api", "/consent", "/results", "/schedule", "/participants", "/stats"],
+        disallow: ["/admin", "/live", "/api", "/consent", "/results", "/schedule", "/participants", "/riders", "/stats"],
       },
     ],
     sitemap: `${siteUrl}/sitemap.xml`,

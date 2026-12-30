@@ -9,6 +9,7 @@ export type { RouteTimeEstimate, RouteTimeEstimatesData } from './useRouteTimeEs
 export { useParticipantsQuery } from './useParticipantsQuery';
 export { useParticipantLookupQuery } from './useParticipantLookupQuery';
 export type { ParticipantLookupRow } from './useParticipantLookupQuery';
+export { useRiderQuery } from './useRiderQuery';
 export { useWomenResultsQuery } from './useWomenResultsQuery';
 export type { WomenResults } from './useWomenResultsQuery';
 export { useMyRaceSignupsQuery, useRaceSignupsQuery, useRaceSignupCountsQuery } from './useRaceSignupsQuery';

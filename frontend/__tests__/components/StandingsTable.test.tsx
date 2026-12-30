@@ -1,6 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import StandingsTable from '@/app/results/_components/StandingsTable';
+
+vi.mock('@/lib/firebase', () => ({ app: {}, auth: {}, db: {}, storage: {} }));
 
 const JERSEY = 'https://cdn.zwift.com/static/zc/JERSEYS/DanishCyclingMember2019_thumb.png';
 

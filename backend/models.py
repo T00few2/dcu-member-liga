@@ -493,6 +493,7 @@ class ZwiftGameProfile(TypedDict, total=False):
     achievementLevel: int
     dropLevel: int
     totalExperiencePoints: int
+    imageSrc: str | None
     updatedAt: Any
 
 

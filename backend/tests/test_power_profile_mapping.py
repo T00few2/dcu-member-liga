@@ -79,3 +79,10 @@ def test_competition_metrics_reads_official_achievements():
     )
     assert mapped['dropLevel'] == 42
     assert mapped['totalExperiencePoints'] == 10
+
+
+def test_profile_picture_is_stored_and_cleared():
+    src = 'https://example.com/me.jpg'
+    assert _competition_metrics_to_profile({}, {'imageSrc': src})['imageSrc'] == src
+    # Removed on Zwift: null overwrites the old picture in a merged write.
+    assert _competition_metrics_to_profile({}, {}, {'imageSrc': src})['imageSrc'] is None

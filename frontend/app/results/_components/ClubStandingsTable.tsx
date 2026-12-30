@@ -1,3 +1,4 @@
+import RiderLink from '@/components/shared/RiderLink';
 import type { ClubStandingRow } from '@/lib/clubStandings';
 
 interface Props {
@@ -33,7 +34,12 @@ export default function ClubStandingsTable({ rows }: Props) {
                                         </td>
                                         <td className="px-4 py-3 font-medium text-card-foreground">{row.club}</td>
                                         <td className="px-4 py-3 text-muted-foreground whitespace-normal">
-                                            {row.riders.map((rider) => `${rider.name} (${rider.points})`).join(', ')}
+                                            {row.riders.map((rider, i) => (
+                                                <span key={rider.zwiftId}>
+                                                    {i > 0 && ', '}
+                                                    <RiderLink zwiftId={rider.zwiftId} name={rider.name} /> ({rider.points})
+                                                </span>
+                                            ))}
                                         </td>
                                         <td className="px-4 py-3 text-right font-bold text-foreground text-lg">{row.points}</td>
                                     </tr>
