@@ -1,3 +1,4 @@
+import RiderLink from '@/components/shared/RiderLink';
 import type { Race, StandingEntry } from '@/types/live';
 import {
     buildLegacyStandingColumns,
@@ -160,7 +161,7 @@ export default function StandingsTable({
                                         </td>
                                         <td className={`${STICKY_NAME} bg-inherit px-2 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
                                             <span className="flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-                                                <span>{rider.name}</span>
+                                                <RiderLink zwiftId={rider.zwiftId} name={rider.name} />
                                                 {(individualRole || (komRole && komJersey) || (sprintRole && sprintJersey)) && (
                                                     // One row of jerseys under the name on a phone, not one line each.
                                                     <span className="flex flex-wrap items-center gap-1">

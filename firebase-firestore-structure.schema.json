@@ -79,7 +79,7 @@
     },
     "shared_cache": {
       "type": "array",
-      "description": "Admin-only (default-deny; backend only). Values that are expensive to build, shared between servers, see backend/services/shared_state.py. Doc ids: registered-riders (ids, name, club and division of registered riders), participants (rows for Deltagere and the club lookup; refreshed after signups and admin category changes), weight-status:{raceId}. Rebuilt when needed; safe to delete at any time.",
+      "description": "Admin-only (default-deny; backend only). Values that are expensive to build, shared between servers, see backend/services/shared_state.py. Doc ids: registered-riders (ids, name, club and division of registered riders), participants (rows for Deltagere and the club lookup; refreshed after signups and admin category changes), weight-status:{raceId}, rider-results and rider-results:{archiveId} (each rider's results this season and in an archived one, for rider profiles). Rebuilt when needed; safe to delete at any time.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -2399,6 +2399,10 @@
             "canEnterUnlockCode": {
               "type": "boolean",
               "description": "True when last game client is Windows or Mac"
+            },
+            "imageSrc": {
+              "type": ["string", "null"],
+              "description": "URL of the rider's Zwift profile picture, shown on /riders/{zwiftId}. Null without one."
             },
             "updatedAt": {
               "$ref": "#/$defs/timestampString"

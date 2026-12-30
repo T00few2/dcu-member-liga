@@ -16,6 +16,7 @@ import DualRecordingStatusBadge from '@/components/DualRecordingStatusBadge';
 import PublicWeightVerificationStatusBadge from '@/components/PublicWeightVerificationStatusBadge';
 import DualRecordingResultModal from '@/components/DualRecordingResultModal';
 import DeclassifiedBadge, { isRiderDeclassified } from '@/components/DeclassifiedBadge';
+import RiderLink from '@/components/shared/RiderLink';
 import RideBadges from '@/components/RideBadges';
 import { badgesByZwiftId } from '@/lib/rideBadges';
 import type { RideStatsCategory } from '@/types/rideStats';
@@ -243,7 +244,7 @@ export default function RaceResultsTable({
                                         <td className={`${STICKY_RANK} bg-inherit px-1 sm:px-2 py-3 text-center font-medium text-muted-foreground`}>{isTransfer && rider.finishRank ? rider.finishRank : idx + 1}</td>
                                         <td className={`${STICKY_NAME} bg-inherit px-2 sm:px-4 py-3 font-medium text-card-foreground whitespace-normal`}>
                                             <span className="inline-flex flex-wrap items-center">
-                                                {rider.name}
+                                                <RiderLink zwiftId={rider.zwiftId} name={rider.name} />
                                                 <DeclassifiedBadge show={isDeclassified} />
                                                 <RideBadges
                                                     badges={rideBadges.get(rider.zwiftId)}

@@ -59,6 +59,7 @@ def _competition_metrics_to_profile(
         'height': profile.get('heightInMillimeters'),
         'powerSourceType': profile.get('powerSourceType'),
         'powerSourceModel': profile.get('powerSourceModel'),
+        'imageSrc': profile.get('imageSrc') or None,
         'updatedAt': firestore.SERVER_TIMESTAMP,
     }
     if isinstance(profile.get('male'), bool):

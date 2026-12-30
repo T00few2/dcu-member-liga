@@ -7,51 +7,16 @@ import RaceSignupSelect from '@/components/RaceSignupSelect';
 import { filterRidersBySignupIds } from '@/lib/raceSignupOptions';
 import {
   ZR_CATEGORY_DEFAULTS,
-  categoryBadgeAppearance,
   categoryFromVelo,
   effectiveLigaCategories,
   ligaCategoryNames,
-  type LigaCategoryDef,
 } from '@/lib/ligaCategories';
 import type { Race } from '@/types/live';
+import type { Participant } from '@/types/participant';
+import CategoryPill from '@/components/shared/CategoryPill';
+import RiderLink from '@/components/shared/RiderLink';
+import RiderProfileLinks from '@/components/shared/RiderProfileLinks';
 import Throbber from '@/components/shared/Throbber';
-
-interface LigaCategory {
-  category: string;
-  status: 'ok' | 'grace' | 'over';
-  upperBoundary: number | null;
-  graceLimit: number | null;
-  assignedRating: number;
-  lastCheckedRating: number;
-}
-
-interface Participant {
-  name: string;
-  club: string;
-  zwiftId?: string;
-  category: string;
-  zftp: number | string;
-  zmap: number | string;
-  zwiftCategory: string;
-  rating: number | string;
-  max30Rating: number | string;
-  max90Rating: number | string;
-  /** vELO2 (ZwiftRacing's new rating); null when the rider has none yet. */
-  velo2Rating?: number | null;
-  velo2Max30Rating?: number | null;
-  velo2Category?: string | null;
-  /** 1 = Diamond … 10 = Copper, for velo2Category. */
-  velo2CategoryRank?: number | null;
-  velo2WomensCategory?: string | null;
-  phenotype: string;
-  racingScore: number | string;
-  weightInGrams?: number | string;
-  cp5s?: number | null;
-  cp1min?: number | null;
-  cp5min?: number | null;
-  cp20min?: number | null;
-  ligaCategory?: LigaCategory;
-}
 
 type PowerUnit = 'watts' | 'wkg';
 
@@ -177,18 +142,6 @@ function SortIcon({ active, direction }: { active: boolean; direction: SortDirec
     <svg className="inline ml-1" width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
       <path d="M7 10l5 5 5-5z" />
     </svg>
-  );
-}
-
-function CategoryPill({ name, cats }: { name: string; cats?: LigaCategoryDef[] }) {
-  const { className, style } = categoryBadgeAppearance(name, cats);
-  return (
-    <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${className}`}
-      style={style}
-    >
-      {name}
-    </span>
   );
 }
 
@@ -439,7 +392,7 @@ function ParticipantsPageContent() {
                   const ligaKatMax30 = categoryFromVelo(p.max30Rating, ligaCats);
                   return (
                   <tr key={`${p.zwiftId || 'no-zwift'}-${idx}`} className="hover:bg-muted/50 transition">
-                    <td className="px-3 py-3 font-medium text-card-foreground whitespace-nowrap">{p.name}</td>
+                    <td className="px-3 py-3 font-medium text-card-foreground whitespace-nowrap"><RiderLink zwiftId={p.zwiftId} name={p.name} /></td>
                     <td className="px-3 py-3 text-card-foreground whitespace-nowrap">{p.club || '-'}</td>
                     <td className="px-3 py-3 whitespace-nowrap text-center">
                       {p.zwiftCategory && p.zwiftCategory !== 'N/A' ? (
@@ -514,32 +467,7 @@ function ParticipantsPageContent() {
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       {p.zwiftId ? (
-                        <div className="flex items-center gap-3">
-                          <a
-                            href={`https://www.zwiftracing.app/riders/${p.zwiftId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-purple-500 hover:text-purple-600 transition-colors"
-                            title="ZwiftRacing Profile"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <line x1="18" y1="20" x2="18" y2="10"></line>
-                              <line x1="12" y1="20" x2="12" y2="4"></line>
-                              <line x1="6" y1="20" x2="6" y2="14"></line>
-                            </svg>
-                          </a>
-                          <a
-                            href={`https://zwiftpower.com/profile.php?z=${p.zwiftId}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-orange-500 hover:text-orange-600 transition-colors"
-                            title="ZwiftPower Profile"
-                          >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                            </svg>
-                          </a>
-                        </div>
+                        <RiderProfileLinks zwiftId={p.zwiftId} />
                       ) : '-'}
                     </td>
                   </tr>
