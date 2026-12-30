@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useState } from 'react';
-import { parseWeightKg, toDisplayPower } from '@/app/stats/_lib/stats-helpers';
+import { formatDisplayPower, parseWeightKg } from '@/app/stats/_lib/stats-helpers';
 import CategoryPill from '@/components/shared/CategoryPill';
 import RiderProfileLinks from '@/components/shared/RiderProfileLinks';
 import Throbber from '@/components/shared/Throbber';
@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth-context';
 import { effectiveLigaCategories } from '@/lib/ligaCategories';
 import { summarizeResults } from '@/lib/riderResults';
 import type { Participant } from '@/types/participant';
+import PowerBars from './_components/PowerBars';
 import SeasonResults from './_components/SeasonResults';
 
 function Stat({ label, value, detail }: { label: string; value: React.ReactNode; detail?: string }) {
@@ -17,8 +18,8 @@ function Stat({ label, value, detail }: { label: string; value: React.ReactNode;
         <div className="bg-card border border-border rounded-lg px-4 py-3 shadow-sm">
             <dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="text-xl font-bold text-card-foreground">
-                {value}
-                {detail && <span className="ml-2 inline-block text-sm font-normal text-muted-foreground">{detail}</span>}
+                <span className="mr-2">{value}</span>
+                {detail && <span className="inline-block text-sm font-normal text-muted-foreground">{detail}</span>}
             </dd>
         </div>
     );
@@ -45,18 +46,26 @@ function rounded(value: unknown): string {
     return value && Number.isFinite(n) ? String(Math.round(n)) : '-';
 }
 
-function Ratings({ participant }: { participant: Participant }) {
-    const ftp = Number(participant.zftp);
-    const wkg = ftp > 0 ? toDisplayPower(ftp, parseWeightKg(participant.weightInGrams), 'wkg') : null;
+function PowerStat({ label, watts, weightKg }: { label: string; watts: unknown; weightKg: number | null }) {
+    const power = Number(watts);
+    if (!(power > 0)) return <Stat label={label} value="-" />;
     return (
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Stat
+            label={label}
+            value={formatDisplayPower(power, weightKg, 'watts')}
+            detail={weightKg ? formatDisplayPower(power, weightKg, 'wkg') : undefined}
+        />
+    );
+}
+
+function Ratings({ participant }: { participant: Participant }) {
+    const weightKg = parseWeightKg(participant.weightInGrams);
+    return (
+        <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <Stat label="vELO" value={rounded(participant.rating)} />
             <Stat label="ZRS" value={rounded(participant.racingScore)} />
-            <Stat
-                label="zFTP"
-                value={ftp > 0 ? `${Math.round(ftp)} W` : '-'}
-                detail={wkg ? `${wkg.toFixed(2)} W/kg` : undefined}
-            />
+            <PowerStat label="zFTP" watts={participant.zftp} weightKg={weightKg} />
+            <PowerStat label="zMAP" watts={participant.zmap} weightKg={weightKg} />
             <Stat
                 label="Fænotype"
                 value={participant.phenotype && participant.phenotype !== 'N/A' ? participant.phenotype : '-'}
@@ -100,6 +109,7 @@ export default function RiderPage({ params }: { params: Promise<{ zwiftId: strin
             </header>
 
             {participant && <Ratings participant={participant} />}
+            {participant && <PowerBars participant={participant} />}
 
             {summary.starts > 0 ? (
                 <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3">

@@ -30,6 +30,7 @@ export interface Participant {
   racingScore: number | string;
   weightInGrams?: number | string;
   cp5s?: number | null;
+  cp15s?: number | null;
   cp1min?: number | null;
   cp5min?: number | null;
   cp20min?: number | null;
