@@ -5,6 +5,8 @@ pair a league race with what was known **before** it, the predictor worker store
 snapshot of those numbers (`predictor_snapshots/{YYYY-MM-DD}`): weekly, and daily when
 a race starts within two days. A race then uses the latest snapshot taken before its
 start; a snapshot taken after the start is never used for that race.
+
+The rider profile compares today's vELO, vELO2 and ZRS with the snapshot from about a month ago.
 """
 from __future__ import annotations
 
@@ -19,7 +21,14 @@ logger = logging.getLogger(__name__)
 COLLECTION = "predictor_snapshots"
 WEEKLY_DAYS = 7
 RACE_LEAD_HOURS = 48
-FIELDS = ("weightInGrams", "cp5s", "cp1min", "cp5min", "cp20min", "rating", "max30Rating", "zwiftActivityCount")
+FIELDS = ("weightInGrams", "cp5s", "cp1min", "cp5min", "cp20min", "rating", "max30Rating", "zwiftActivityCount",
+          "velo2Rating", "racingScore")
+
+# The rider profile shows how these changed over about a month. Copies are up to a week
+# apart, so the one nearest to 30 days ago is used, within these ages.
+SCORE_FIELDS = ("rating", "velo2Rating", "racingScore")
+MONTH_DAYS = 30
+MONTH_AGES = range(25, 36)
 
 
 def _parse(value: Any) -> datetime | None:
@@ -86,6 +95,21 @@ def read_all(db: Any) -> list[dict]:
         if when is not None and isinstance(data.get("riders"), dict):
             out.append({"at": when, "riders": data["riders"]})
     return sorted(out, key=lambda s: s["at"])
+
+
+def scores_month_ago(db: Any, now: datetime | None = None) -> dict[str, dict]:
+    """zwiftId -> vELO, vELO2 and ZRS about 30 days ago, each from the nearest snapshot that has it."""
+    today = (now or datetime.now(timezone.utc)).date()
+    ages = sorted(MONTH_AGES, key=lambda age: abs(age - MONTH_DAYS))
+    days = [(today - timedelta(days=age)).isoformat() for age in ages]
+    col = db.collection(COLLECTION)
+    found = {snap.id: snap.to_dict() or {} for snap in db.get_all([col.document(d) for d in days]) if snap.exists}
+    out: dict[str, dict] = {}
+    for day in days:
+        for zid, values in (found.get(day, {}).get("riders") or {}).items():
+            scores = {k: values[k] for k in SCORE_FIELDS if k in values}
+            out[zid] = {**scores, **out.get(zid, {})}
+    return out
 
 
 def latest_before(snapshots: list[dict], zwift_id: str, when: datetime) -> dict | None:

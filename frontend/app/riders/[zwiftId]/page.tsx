@@ -10,20 +10,11 @@ import { useAuth } from '@/lib/auth-context';
 import { effectiveLigaCategories } from '@/lib/ligaCategories';
 import { summarizeResults } from '@/lib/riderResults';
 import type { Participant } from '@/types/participant';
+import type { ScoresMonthAgo } from '@/types/rider';
 import PowerBars from './_components/PowerBars';
+import ScoreStat from './_components/ScoreStat';
 import SeasonResults from './_components/SeasonResults';
-
-function Stat({ label, value, detail }: { label: string; value: React.ReactNode; detail?: string }) {
-    return (
-        <div className="bg-card border border-border rounded-lg px-4 py-3 shadow-sm">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-xl font-bold text-card-foreground">
-                <span className="mr-2">{value}</span>
-                {detail && <span className="inline-block text-sm font-normal text-muted-foreground">{detail}</span>}
-            </dd>
-        </div>
-    );
-}
+import Stat from './_components/Stat';
 
 /** The rider's Zwift picture. Nothing when they have none or it cannot be loaded. */
 function Avatar({ src }: { src: string | null }) {
@@ -41,11 +32,6 @@ function Avatar({ src }: { src: string | null }) {
     );
 }
 
-function rounded(value: unknown): string {
-    const n = Number(value);
-    return value && Number.isFinite(n) ? String(Math.round(n)) : '-';
-}
-
 function PowerStat({ label, watts, weightKg }: { label: string; watts: unknown; weightKg: number | null }) {
     const power = Number(watts);
     if (!(power > 0)) return <Stat label={label} value="-" />;
@@ -58,12 +44,13 @@ function PowerStat({ label, watts, weightKg }: { label: string; watts: unknown; 
     );
 }
 
-function Ratings({ participant }: { participant: Participant }) {
+function Ratings({ participant, monthAgo }: { participant: Participant; monthAgo?: ScoresMonthAgo }) {
     const weightKg = parseWeightKg(participant.weightInGrams);
     return (
-        <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <Stat label="vELO" value={rounded(participant.rating)} />
-            <Stat label="ZRS" value={rounded(participant.racingScore)} />
+        <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <ScoreStat label="vELO" score={participant.rating} monthAgo={monthAgo?.rating} />
+            <ScoreStat label="vELO2" score={participant.velo2Rating} monthAgo={monthAgo?.velo2Rating} />
+            <ScoreStat label="ZRS" score={participant.racingScore} monthAgo={monthAgo?.racingScore} />
             <PowerStat label="zFTP" watts={participant.zftp} weightKg={weightKg} />
             <PowerStat label="zMAP" watts={participant.zmap} weightKg={weightKg} />
             <Stat
@@ -108,7 +95,7 @@ export default function RiderPage({ params }: { params: Promise<{ zwiftId: strin
                 </div>
             </header>
 
-            {participant && <Ratings participant={participant} />}
+            {participant && <Ratings participant={participant} monthAgo={rider.scoresMonthAgo} />}
             {participant && <PowerBars participant={participant} />}
 
             {summary.starts > 0 ? (
