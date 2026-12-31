@@ -51,12 +51,12 @@ function Ratings({ participant, monthAgo }: { participant: Participant; monthAgo
             <ScoreStat label="vELO" score={participant.rating} monthAgo={monthAgo?.rating} />
             <ScoreStat label="vELO2" score={participant.velo2Rating} monthAgo={monthAgo?.velo2Rating} />
             <ScoreStat label="ZRS" score={participant.racingScore} monthAgo={monthAgo?.racingScore} />
-            <PowerStat label="zFTP" watts={participant.zftp} weightKg={weightKg} />
-            <PowerStat label="zMAP" watts={participant.zmap} weightKg={weightKg} />
             <Stat
                 label="Fænotype"
                 value={participant.phenotype && participant.phenotype !== 'N/A' ? participant.phenotype : '-'}
             />
+            <PowerStat label="zMAP" watts={participant.zmap} weightKg={weightKg} />
+            <PowerStat label="zFTP" watts={participant.zftp} weightKg={weightKg} />
         </dl>
     );
 }
