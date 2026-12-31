@@ -44,6 +44,9 @@ export interface RiderSeason {
     results: RiderRaceResult[];
 }
 
+/** Scores about a month ago; one is missing when it was not stored then. */
+export type ScoresMonthAgo = Partial<Record<'rating' | 'velo2Rating' | 'racingScore', number>>;
+
 /** GET /riders/{zwiftId} */
 export interface RiderProfile {
     zwiftId: string;
@@ -53,6 +56,8 @@ export interface RiderProfile {
     imageSrc: string | null;
     /** Null when the rider is no longer registered. */
     participant: Participant | null;
+    /** Not sent by a backend older than this field. */
+    scoresMonthAgo?: ScoresMonthAgo;
     /** This season first, then archived ones, newest first. */
     seasons: RiderSeason[];
 }

@@ -1038,7 +1038,7 @@
       "_id": "2026-10-19",
       "capturedAt": "2026-10-19T04:05:00+00:00",
       "riders": {
-        "100001": { "weightInGrams": 75000.0, "cp5s": 880.0, "cp1min": 460.0, "cp5min": 320.0, "cp20min": 270.0, "rating": 1630.2, "max30Rating": 1640.0, "zwiftActivityCount": 22.0 }
+        "100001": { "weightInGrams": 75000.0, "cp5s": 880.0, "cp1min": 460.0, "cp5min": 320.0, "cp20min": 270.0, "rating": 1630.2, "max30Rating": 1640.0, "zwiftActivityCount": 22.0, "velo2Rating": 512.4, "racingScore": 455.0 }
       }
     }
   ],

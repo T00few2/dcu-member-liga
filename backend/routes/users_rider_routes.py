@@ -9,7 +9,7 @@ from authz import AuthzError, verify_user_token
 from extensions import db
 from routes.users import users_bp
 from routes.users_stats_routes import MAX_PARTICIPANTS, _participant_rows
-from services import shared_state
+from services import predictor_snapshots, shared_state
 from services.results.rider_history import (
     list_archived_seasons,
     load_archived_season,
@@ -24,6 +24,9 @@ RESULTS_KEY = "rider-results"
 CURRENT_TTL_SECONDS = 120
 # Archives do not change, but one can be read while it is still being copied.
 ARCHIVED_TTL_SECONDS = 3600
+# Snapshots are taken once a day at most.
+MONTH_AGO_KEY = "scores-month-ago"
+MONTH_AGO_TTL_SECONDS = 3600
 
 
 def _seasons():
@@ -36,6 +39,12 @@ def _seasons():
             db, f"{RESULTS_KEY}:{archive_id}", ARCHIVED_TTL_SECONDS,
             lambda archive_id=archive_id: load_archived_season(db, archive_id),
         )
+
+
+def _scores_month_ago(zwift_id: str) -> dict:
+    return shared_state.cached(
+        db, MONTH_AGO_KEY, MONTH_AGO_TTL_SECONDS, lambda: predictor_snapshots.scores_month_ago(db),
+    ).get(zwift_id) or {}
 
 
 def _image_src(zwift_id: str) -> str | None:
@@ -83,6 +92,7 @@ def get_rider(zwift_id: str):
             "club": latest("club"),
             "imageSrc": _image_src(zwift_id) if participant else None,
             "participant": participant,
+            "scoresMonthAgo": _scores_month_ago(zwift_id) if participant else {},
             "seasons": seasons,
         }), 200
     except Exception as e:

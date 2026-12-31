@@ -143,7 +143,7 @@
     },
     "predictor_snapshots": {
       "type": "array",
-      "description": "Admin-only. Dated copies of each rider's weight, Zwift power and vELO (doc id YYYY-MM-DD), written by the predictor worker weekly and daily when a race starts within two days. A league race uses the latest snapshot taken before its start, never a later one.",
+      "description": "Admin-only. Dated copies of each rider's weight, Zwift power, vELO, vELO2 and ZRS (doc id YYYY-MM-DD), written by the predictor worker weekly and daily when a race starts within two days. A league race uses the latest snapshot taken before its start, never a later one. The rider profile compares today's scores with the snapshot nearest to 30 days ago.",
       "items": { "$ref": "#/$defs/predictorSnapshotDoc" }
     },
     "predictor_observations": {
@@ -2909,7 +2909,9 @@
               "cp20min": { "type": "number" },
               "rating": { "type": "number" },
               "max30Rating": { "type": "number" },
-              "zwiftActivityCount": { "type": "number" }
+              "zwiftActivityCount": { "type": "number" },
+              "velo2Rating": { "type": "number", "description": "Missing in snapshots from before January 2027" },
+              "racingScore": { "type": "number", "description": "ZRS. Missing in snapshots from before January 2027" }
             }
           }
         }

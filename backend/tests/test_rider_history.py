@@ -116,6 +116,7 @@ def client(monkeypatch, season):
     monkeypatch.setattr(routes, "list_archived_seasons", lambda _db: [("old", "Old season")])
     monkeypatch.setattr(routes, "load_archived_season", lambda _db, _id: season)
     monkeypatch.setattr(routes, "_image_src", lambda zwift_id: f"https://example.com/{zwift_id}.jpg")
+    monkeypatch.setattr(routes.predictor_snapshots, "scores_month_ago", lambda _db: {"1": {"rating": 1400.0}})
     return app.test_client()
 
 
@@ -123,6 +124,7 @@ def test_route_returns_the_rider_with_every_season(client):
     body = client.get("/riders/1").get_json()
     assert (body["name"], body["club"]) == ("Registered Name", "New Club")
     assert body["imageSrc"] == "https://example.com/1.jpg"
+    assert body["scoresMonthAgo"] == {"rating": 1400.0}
     # Their division now decides the standing shown for this season only.
     assert [(s["name"], s["standing"]["category"]) for s in body["seasons"]] == [(None, "B"), ("Old season", "A")]
 
@@ -133,6 +135,7 @@ def test_route_knows_riders_who_only_raced_or_only_registered(client):
     assert raced["imageSrc"] is None
     registered = client.get("/riders/9").get_json()
     assert (registered["name"], registered["seasons"]) == ("New Rider", [])
+    assert registered["scoresMonthAgo"] == {}
 
 
 def test_route_rejects_unknown_riders_and_visitors(client, monkeypatch):
